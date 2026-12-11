@@ -102,30 +102,6 @@
     .meta-info { font-size: 0.81rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 
     /* Cuadrícula 2x2 y modo 1 por fila */
-    .oled-row select {
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 8px 12px;
-      font-size: 0.85rem;
-      outline: none;
-    }
-    .ml-panel {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px 16px;
-      margin-bottom: 14px;
-    }
-    button.danger {
-      background: #7f1d1d;
-      border-color: #ef4444;
-      color: #fef2f2;
-    }
-    button.danger:hover {
-      background: #991b1b;
-    }
     .panels-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -303,7 +279,6 @@
         <div class="badge"><span id="dot-mqtt" class="dot warn"></span><span id="txt-mqtt">MQTT: esperando</span></div>
         <div class="badge"><span id="dot-dev" class="dot err"></span><span id="txt-dev">ESP32: offline</span></div>
         <div class="badge"><span id="txt-hz">0.0 Hz</span></div>
-        <div class="badge"><span id="dot-model" class="dot warn"></span><span id="txt-model">IA: OPI v-- | ESP32 v--</span></div>
       </div>
     </header>
 
@@ -320,36 +295,6 @@
       <div class="oled-row">
         <input id="oled-text" type="text" maxlength="48" placeholder="Escribe un texto para mostrar en la OLED (ej. HIDRATATE!)" />
         <button id="btn-send-text">Enviar texto a OLED</button>
-      </div>
-    </section>
-
-    <section class="ml-panel">
-      <div class="oled-panel-head">
-        <div class="oled-title">Entrenamiento Local IA &amp; Etiquetado Supervisado (MPU &harr; MCU)</div>
-        <div class="oled-feedback" id="ml-feedback">Cargando estado ML...</div>
-      </div>
-      <div class="oled-row" style="margin-bottom: 10px;">
-        <select id="rec-label">
-          <option value="rest">rest (Reposo)</option>
-          <option value="walk">walk (Caminata)</option>
-          <option value="run">run (Trote)</option>
-          <option value="bike">bike (Bicicleta)</option>
-          <option value="static">static (Estático)</option>
-        </select>
-        <button id="btn-rec-toggle" class="primary">Iniciar grabación (2 Hz)</button>
-        <button id="btn-rec-discard">Descartar última sesión</button>
-        <span class="oled-feedback" id="rec-counter">Sesión: 0 filas &middot; Extra: 0 &middot; Base: 0</span>
-      </div>
-      <div class="oled-row">
-        <select id="ml-interval">
-          <option value="0">Reentrenamiento: Manual</option>
-          <option value="15">Cada 15 min</option>
-          <option value="60">Cada 1 hora</option>
-          <option value="360">Cada 6 horas</option>
-          <option value="1440">Cada 24 horas</option>
-        </select>
-        <button id="btn-retrain" class="primary">Reentrenar y Enviar a ESP32</button>
-        <button id="btn-push-model">Reenviar último .bin</button>
       </div>
     </section>
 
@@ -850,102 +795,6 @@
       els.txtHz.textContent = `${(recentArrivals.length / 2.0).toFixed(1)} Hz`;
     }, 500);
 
-    let latestMlState = null;
-
-    function updateModelBadge(ml) {
-      if (!ml) return;
-      latestMlState = ml;
-      const opiV = ml.model_ver ? `v${ml.model_ver}` : "v--";
-      const espV = ml.esp32_model_ver ? `v${ml.esp32_model_ver}` : "v--";
-      const dotM = document.getElementById("dot-model");
-      const txtM = document.getElementById("txt-model");
-      txtM.textContent = `IA: OPI ${opiV} | ESP32 ${espV}`;
-      if (ml.model_ver && ml.esp32_model_ver && ml.model_ver === ml.esp32_model_ver) {
-        dotM.className = "dot ok";
-      } else if (ml.model_ver) {
-        dotM.className = "dot warn";
-      } else {
-        dotM.className = "dot err";
-      }
-    }
-
-    function renderMlState(ml) {
-      if (!ml) return;
-      updateModelBadge(ml);
-      const fb = document.getElementById("ml-feedback");
-      const accTxt = ml.accuracy != null ? `Acc ${(ml.accuracy * 100).toFixed(1)}% · MinF1 ${(ml.min_class_f1 * 100).toFixed(1)}%` : "Sin métricas";
-      fb.textContent = `${ml.last_train_msg || "Listo"} (${accTxt})`;
-
-      const btnRec = document.getElementById("btn-rec-toggle");
-      const selLbl = document.getElementById("rec-label");
-      if (ml.rec_active) {
-        btnRec.textContent = `Detener grabación (${ml.rec_label})`;
-        btnRec.className = "danger";
-        selLbl.disabled = true;
-      } else {
-        btnRec.textContent = "Iniciar grabación (2 Hz)";
-        btnRec.className = "primary";
-        selLbl.disabled = false;
-      }
-
-      const selInt = document.getElementById("ml-interval");
-      if (ml.interval_minutes !== undefined) {
-        selInt.value = String(ml.interval_minutes);
-      }
-
-      const recCnt = document.getElementById("rec-counter");
-      recCnt.textContent = `Sesión: ${ml.rec_session_rows || 0} filas · Extra: ${ml.extra_rows || 0} · Base: ${ml.base_rows || 0}`;
-
-      const btnRetrain = document.getElementById("btn-retrain");
-      btnRetrain.disabled = Boolean(ml.is_training);
-      btnRetrain.textContent = ml.is_training ? "Entrenando en Orange Pi..." : "Reentrenar y Enviar a ESP32";
-    }
-
-    document.getElementById("btn-rec-toggle").addEventListener("click", async () => {
-      const active = latestMlState && latestMlState.rec_active;
-      const url = active ? "/api/record/stop" : "/api/record/start";
-      const body = active ? {} : { label: document.getElementById("rec-label").value };
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (data.ml) renderMlState(data.ml);
-    });
-
-    document.getElementById("btn-rec-discard").addEventListener("click", async () => {
-      const res = await fetch("/api/record/discard_last", { method: "POST" });
-      const data = await res.json();
-      if (data.ml) renderMlState(data.ml);
-    });
-
-    document.getElementById("ml-interval").addEventListener("change", async (e) => {
-      const res = await fetch("/api/ml/schedule", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ interval_minutes: Number(e.target.value) }),
-      });
-      const data = await res.json();
-      if (data.ml) renderMlState(data.ml);
-    });
-
-    document.getElementById("btn-retrain").addEventListener("click", async () => {
-      const fb = document.getElementById("ml-feedback");
-      fb.textContent = "Entrenando MLP en Orange Pi...";
-      const res = await fetch("/api/ml/retrain", { method: "POST" });
-      const data = await res.json();
-      if (data.ml) renderMlState(data.ml);
-    });
-
-    document.getElementById("btn-push-model").addEventListener("click", async () => {
-      const fb = document.getElementById("ml-feedback");
-      const res = await fetch("/api/ml/push", { method: "POST" });
-      const data = await res.json();
-      if (res.ok) fb.textContent = `Notificación enviada a ESP32 para descargar v${data.model_ver}`;
-      else fb.textContent = `Error: ${data.detail || "No se pudo enviar"}`;
-    });
-
     function connectWS() {
       const proto = location.protocol === "https:" ? "wss" : "ws";
       ws = new WebSocket(`${proto}://${location.host}/ws/dashboard`);
@@ -955,25 +804,11 @@
         if (msg.type === "init") {
           updateStatus(msg.mqtt_connected, msg.device_status);
           samples = msg.history || [];
-          if (msg.ml) renderMlState(msg.ml);
           render();
-        } else if (msg.type === "ml_status") {
-          if (msg.ml) renderMlState(msg.ml);
         } else if (msg.type === "status") {
           updateStatus(msg.mqtt_connected, msg.device_status);
         } else if (msg.type === "telemetry") {
           updateStatus(msg.mqtt_connected, msg.device_status);
-          if (latestMlState) {
-            if (msg.esp32_model_ver !== undefined && msg.esp32_model_ver !== null) {
-              latestMlState.esp32_model_ver = msg.esp32_model_ver;
-              updateModelBadge(latestMlState);
-            }
-            if (msg.rec_session_rows !== undefined) {
-              latestMlState.rec_session_rows = msg.rec_session_rows;
-              document.getElementById("rec-counter").textContent =
-                `Sesión: ${latestMlState.rec_session_rows || 0} filas · Extra: ${latestMlState.extra_rows || 0} · Base: ${latestMlState.base_rows || 0}`;
-            }
-          }
           recentArrivals.push(performance.now());
           samples.push(msg.data);
           if (samples.length > 3000) samples.shift();

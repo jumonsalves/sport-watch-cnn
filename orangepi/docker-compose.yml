@@ -17,14 +17,9 @@ services:
       - mosquitto
     ports:
       - "8000:8000"
-    volumes:
-      - ./data:/app/data
     environment:
       - MQTT_HOST=mosquitto
       - MQTT_PORT=1883
       - MQTT_TOPIC_DATA=esp32/telemetry
       - MQTT_TOPIC_STATUS=esp32/status
-      - MQTT_TOPIC_OLED_CMD=esp32/cmd/oled
-      - MQTT_TOPIC_MODEL_CMD=esp32/cmd/model
-      - DATA_DIR=/app/data
-    mem_limit: 320m
+    mem_limit: 192m

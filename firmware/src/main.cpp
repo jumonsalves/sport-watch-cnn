@@ -1,23 +1,19 @@
 /*
- * RESWATCH Completo v3 (Ciclo Cerrado MPU <-> MCU + LittleFS + HTTP Binary Model)
+ * RESWATCH Completo v2 (5 Clases + GPS Anti-Deriva + 5 Hz MQTT + Control OLED)
  * Plataforma: PlatformIO / ESP32-S3 (PCB propia)
  *
  * Incluye:
  *   - MAX30102 a 50 Hz (IIR 0.5-2.5 Hz + Autocorrelación 4 s con máximo local)
  *   - GPS Quectel L80-R con EASY ($PMTK869,1,1*35) y filtro anti-deriva (SAT>=5, HDOP<=2.8)
- *   - DS18B20 no bloqueante (telemetría/pantalla, excluido de la IA)
+ *   - DS18B20 no bloqueante (solo telemetría/pantalla, excluido de la IA)
  *   - OLED SSD1306 128x64 en I2C1 con botón BOOT local + control remoto MQTT
- *   - Motor MLP 5 clases en RAM (4->16->16->5): carga desde /model.bin en LittleFS
- *     con verificación CRC32, o usa activity_nn.h como respaldo inicial (v1)
- *   - Actualización inalámbrica del modelo en caliente vía MQTT (esp32/cmd/model)
- *     + descarga binaria rápida por HTTP (~1.8 KB) sin reiniciar la ESP32-S3
+ *   - Red neuronal MLP 5 clases en C++ puro (include/activity_nn.h): rest, walk, run, bike, static
+ *   - Telemetría MQTT a 5 Hz (esp32/telemetry) + LWT (esp32/status) + comandos OLED (esp32/cmd/oled)
  */
 
 #include <Arduino.h>
 #include <Wire.h>
 #include <WiFi.h>
-#include <HTTPClient.h>
-#include <LittleFS.h>
 #include <PubSubClient.h>
 #include <TinyGPSPlus.h>
 #include <OneWire.h>
@@ -36,11 +32,9 @@ const char* WIFI_SSID    = "TU_RED_WIFI_2_4GHZ";
 const char* WIFI_PASS    = "TU_PASSWORD_WIFI";
 const char* MQTT_HOST    = "192.168.1.50"; // IP de tu Orange Pi Zero 2W
 const int   MQTT_PORT    = 1883;
-const int   API_PORT     = 8000;
 const char* TOPIC_DATA   = "esp32/telemetry";
 const char* TOPIC_STATUS = "esp32/status";
 const char* TOPIC_OLED   = "esp32/cmd/oled";
-const char* TOPIC_MODEL  = "esp32/cmd/model";
 
 // =====================================================
 //               CONFIGURACION DE USUARIO
@@ -95,33 +89,6 @@ WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
 
 // =====================================================
-//        MODELO DINAMICO EN RAM + LITTLEFS (/model.bin)
-// =====================================================
-
-constexpr uint32_t MODEL_MAGIC = 0x52574D4C; // "RWML"
-constexpr uint32_t MODEL_FLOATS = 445;
-constexpr size_t   MODEL_BIN_BYTES = 16 + MODEL_FLOATS * sizeof(float); // 1796 bytes
-const char* MODEL_FS_PATH = "/model.bin";
-
-struct ActiveModel {
-  uint32_t version;
-  float mean[4];
-  float stdv[4];
-  float w1[4][16];
-  float b1[16];
-  float w2[16][16];
-  float b2[16];
-  float w3[16][5];
-  float b3[5];
-};
-
-ActiveModel activeModel;
-bool fsReady = false;
-bool pendingModelUpdate = false;
-uint32_t pendingModelVer = 0;
-char pendingModelUrl[96] = "/api/model/latest.bin";
-
-// =====================================================
 //         ESTADO DE PANTALLA OLED Y BOTON BOOT
 // =====================================================
 
@@ -172,6 +139,7 @@ float lastCorr = 0.0f;
 //        VENTANA DE IA (10 MUESTRAS A 2 Hz = 5 s)
 // =====================================================
 
+// Orden EXACTO coincidente con RESWATCH_IA_for_MCUs.ipynb y activity_nn.h
 const char* ACTIVITY_NAMES[5] = {"rest", "walk", "run", "bike", "static"};
 constexpr int AI_WINDOW_SIZE = 10;
 
@@ -206,243 +174,16 @@ const unsigned long DISPLAY_PERIOD   = 250;  // 4 Hz
 const unsigned long SERIAL_PERIOD    = 1000; // 1 Hz
 
 // =====================================================
-//        CRC32 IEEE 802.3 + CARGA/DESCARGA DE MODELO
-// =====================================================
-
-uint32_t calcCrc32(const uint8_t* data, size_t len) {
-  uint32_t crc = 0xFFFFFFFFu;
-  for (size_t i = 0; i < len; i++) {
-    crc ^= data[i];
-    for (int b = 0; b < 8; b++) {
-      crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
-    }
-  }
-  return ~crc;
-}
-
-void loadFallbackModelFromHeader() {
-  activeModel.version = 1;
-  memcpy(activeModel.mean, NN_MEAN, sizeof(activeModel.mean));
-  memcpy(activeModel.stdv, NN_STD,  sizeof(activeModel.stdv));
-  memcpy(activeModel.w1,   NN_W1,   sizeof(activeModel.w1));
-  memcpy(activeModel.b1,   NN_B1,   sizeof(activeModel.b1));
-  memcpy(activeModel.w2,   NN_W2,   sizeof(activeModel.w2));
-  memcpy(activeModel.b2,   NN_B2,   sizeof(activeModel.b2));
-  memcpy(activeModel.w3,   NN_W3,   sizeof(activeModel.w3));
-  memcpy(activeModel.b3,   NN_B3,   sizeof(activeModel.b3));
-}
-
-bool parseAndApplyModelBuffer(const uint8_t* buf, size_t len) {
-  if (len != MODEL_BIN_BYTES) {
-    Serial.printf("[ML] Tamaño inválido (%u != %u)\n", (unsigned)len, (unsigned)MODEL_BIN_BYTES);
-    return false;
-  }
-
-  uint32_t magic = 0, ver = 0, nfloats = 0, expectedCrc = 0;
-  memcpy(&magic,       buf + 0,  4);
-  memcpy(&ver,         buf + 4,  4);
-  memcpy(&nfloats,     buf + 8,  4);
-  memcpy(&expectedCrc, buf + 12, 4);
-
-  if (magic != MODEL_MAGIC || nfloats != MODEL_FLOATS) {
-    Serial.printf("[ML] Header inválido (magic=0x%08X n=%lu)\n", magic, (unsigned long)nfloats);
-    return false;
-  }
-
-  // CRC32 sobre [ver(4) + nfloats(4) + 445 floats(1780)] = 1788 bytes
-  uint8_t crcBuf[8 + MODEL_FLOATS * sizeof(float)];
-  memcpy(crcBuf + 0, &ver, 4);
-  memcpy(crcBuf + 4, &nfloats, 4);
-  memcpy(crcBuf + 8, buf + 16, MODEL_FLOATS * sizeof(float));
-  uint32_t gotCrc = calcCrc32(crcBuf, sizeof(crcBuf));
-
-  if (gotCrc != expectedCrc) {
-    Serial.printf("[ML] CRC32 falló (got=0x%08X exp=0x%08X)\n", gotCrc, expectedCrc);
-    return false;
-  }
-
-  const float* f = reinterpret_cast<const float*>(buf + 16);
-  size_t off = 0;
-  activeModel.version = ver;
-  memcpy(activeModel.mean, f + off, sizeof(activeModel.mean)); off += 4;
-  memcpy(activeModel.stdv, f + off, sizeof(activeModel.stdv)); off += 4;
-  memcpy(activeModel.w1,   f + off, sizeof(activeModel.w1));   off += 64;
-  memcpy(activeModel.b1,   f + off, sizeof(activeModel.b1));   off += 16;
-  memcpy(activeModel.w2,   f + off, sizeof(activeModel.w2));   off += 256;
-  memcpy(activeModel.b2,   f + off, sizeof(activeModel.b2));   off += 16;
-  memcpy(activeModel.w3,   f + off, sizeof(activeModel.w3));   off += 80;
-  memcpy(activeModel.b3,   f + off, sizeof(activeModel.b3));   off += 5;
-
-  Serial.printf("[ML] Modelo v%lu aplicado en RAM!\n", (unsigned long)activeModel.version);
-  return true;
-}
-
-bool loadModelFromLittleFS() {
-  if (!fsReady || !LittleFS.exists(MODEL_FS_PATH)) return false;
-  File f = LittleFS.open(MODEL_FS_PATH, "r");
-  if (!f || f.size() != MODEL_BIN_BYTES) {
-    if (f) f.close();
-    return false;
-  }
-  uint8_t buf[MODEL_BIN_BYTES];
-  size_t rd = f.read(buf, MODEL_BIN_BYTES);
-  f.close();
-  return parseAndApplyModelBuffer(buf, rd);
-}
-
-void handlePendingModelUpdate() {
-  if (!pendingModelUpdate || !wifiConnected) return;
-  pendingModelUpdate = false;
-
-  char fullUrl[160];
-  if (strncmp(pendingModelUrl, "http", 4) == 0) {
-    snprintf(fullUrl, sizeof(fullUrl), "%s", pendingModelUrl);
-  } else {
-    snprintf(fullUrl, sizeof(fullUrl), "http://%s:%d%s", MQTT_HOST, API_PORT, pendingModelUrl);
-  }
-
-  Serial.printf("[ML] Descargando modelo v%lu desde %s ...\n",
-                (unsigned long)pendingModelVer, fullUrl);
-
-  HTTPClient http;
-  http.setTimeout(4000);
-  if (!http.begin(fullUrl)) {
-    Serial.println("[ML] Error iniciando HTTPClient");
-    return;
-  }
-
-  int code = http.GET();
-  if (code != HTTP_CODE_OK) {
-    Serial.printf("[ML] HTTP GET falló (%d)\n", code);
-    http.end();
-    return;
-  }
-
-  int len = http.getSize();
-  if (len != (int)MODEL_BIN_BYTES) {
-    Serial.printf("[ML] Tamaño HTTP inesperado: %d\n", len);
-    http.end();
-    return;
-  }
-
-  uint8_t buf[MODEL_BIN_BYTES];
-  WiFiClient* stream = http.getStreamPtr();
-  size_t totalRead = 0;
-  unsigned long startMs = millis();
-  while (totalRead < MODEL_BIN_BYTES && (millis() - startMs) < 3000) {
-    size_t avail = stream->available();
-    if (avail > 0) {
-      size_t toRead = min(avail, MODEL_BIN_BYTES - totalRead);
-      totalRead += stream->readBytes(buf + totalRead, toRead);
-    } else {
-      delay(2);
-    }
-  }
-  http.end();
-
-  if (parseAndApplyModelBuffer(buf, totalRead)) {
-    if (fsReady) {
-      File f = LittleFS.open(MODEL_FS_PATH, "w");
-      if (f) {
-        f.write(buf, MODEL_BIN_BYTES);
-        f.close();
-        Serial.println("[ML] Guardado en LittleFS (/model.bin)");
-      }
-    }
-    snprintf(customText, sizeof(customText), "IA actualizada a v%lu!", (unsigned long)activeModel.version);
-    showingCustomText = true;
-    lastDisplayUpdate = 0;
-  }
-}
-
-int dynamic_nn_predict(const float raw[4], float* out_conf) {
-  float x[4];
-  for (int i = 0; i < 4; i++) {
-    float s = (activeModel.stdv[i] > 1e-6f) ? activeModel.stdv[i] : 1.0f;
-    x[i] = (raw[i] - activeModel.mean[i]) / s;
-  }
-
-  float h1[16];
-  for (int j = 0; j < 16; j++) {
-    float s = activeModel.b1[j];
-    for (int i = 0; i < 4; i++) s += x[i] * activeModel.w1[i][j];
-    h1[j] = (s > 0.0f) ? s : 0.0f;
-  }
-
-  float h2[16];
-  for (int j = 0; j < 16; j++) {
-    float s = activeModel.b2[j];
-    for (int i = 0; i < 16; i++) s += h1[i] * activeModel.w2[i][j];
-    h2[j] = (s > 0.0f) ? s : 0.0f;
-  }
-
-  float logits[5];
-  float max_logit = -1e30f;
-  for (int j = 0; j < 5; j++) {
-    float s = activeModel.b3[j];
-    for (int i = 0; i < 16; i++) s += h2[i] * activeModel.w3[i][j];
-    logits[j] = s;
-    if (s > max_logit) max_logit = s;
-  }
-
-  float exp_sum = 0.0f;
-  float probs[5];
-  for (int j = 0; j < 5; j++) {
-    probs[j] = expf(logits[j] - max_logit);
-    exp_sum += probs[j];
-  }
-
-  int best = 0;
-  float best_p = probs[0] / exp_sum;
-  for (int j = 1; j < 5; j++) {
-    float p = probs[j] / exp_sum;
-    if (p > best_p) {
-      best_p = p;
-      best = j;
-    }
-  }
-  if (out_conf) *out_conf = best_p;
-  return best;
-}
-
-// =====================================================
-//       RECEPCION DE COMANDOS MQTT (OLED + MODELO)
+//             RECEPCION DE COMANDOS MQTT (OLED)
 // =====================================================
 
 void onMqttMessage(char* topic, byte* payload, unsigned int length) {
-  char msg[160];
+  if (strcmp(topic, TOPIC_OLED) != 0) return;
+
+  char msg[128];
   unsigned int n = (length < sizeof(msg) - 1) ? length : (sizeof(msg) - 1);
   memcpy(msg, payload, n);
   msg[n] = '\0';
-
-  if (strcmp(topic, TOPIC_MODEL) == 0) {
-    Serial.printf("[ML CMD] Notificación recibida: %s\n", msg);
-    const char* verPtr = strstr(msg, "\"ver\"");
-    if (verPtr) {
-      const char* colon = strchr(verPtr, ':');
-      if (colon) pendingModelVer = (uint32_t)atol(colon + 1);
-    }
-    const char* urlPtr = strstr(msg, "\"url\"");
-    if (urlPtr) {
-      const char* colon = strchr(urlPtr, ':');
-      if (colon) {
-        const char* q1 = strchr(colon, '"');
-        if (q1) {
-          q1++;
-          const char* q2 = strchr(q1, '"');
-          if (q2 && q2 > q1) {
-            size_t len = min((size_t)(q2 - q1), sizeof(pendingModelUrl) - 1);
-            memcpy(pendingModelUrl, q1, len);
-            pendingModelUrl[len] = '\0';
-          }
-        }
-      }
-    }
-    pendingModelUpdate = true;
-    return;
-  }
-
-  if (strcmp(topic, TOPIC_OLED) != 0) return;
 
   Serial.printf("[OLED CMD] Recibido: %s\n", msg);
 
@@ -507,7 +248,7 @@ void handleBootButton() {
       } else {
         activeScreen = (activeScreen == 1) ? 2 : 1;
       }
-      lastDisplayUpdate = 0;
+      lastDisplayUpdate = 0; // Refresco inmediato
     }
   }
 }
@@ -553,7 +294,7 @@ void pushWindowAndPredict(float hrVal, float spdVal, bool hasValidHr) {
     float raw[4] = {hrMean, hrStd, spdMean, spdStd};
     float conf = 0.0f;
     uint32_t t0 = micros();
-    int cls = dynamic_nn_predict(raw, &conf);
+    int cls = activity_nn_predict(raw, &conf);
     lastInferUs = micros() - t0;
 
     if (cls >= 0 && cls < 5) {
@@ -564,6 +305,7 @@ void pushWindowAndPredict(float hrVal, float spdVal, bool hasValidHr) {
         candidateStreak = 1;
       }
 
+      // Actualiza inmediatamente si viene de "wait", si conf >= 80% o tras 2 ticks iguales (1 s)
       if (strcmp(currentActivity, "wait") == 0 || conf >= 0.80f || candidateStreak >= 2) {
         currentActivity = ACTIVITY_NAMES[cls];
         currentConfidence = conf;
@@ -802,16 +544,13 @@ void drawActivityIcon(int cx, int cy, const char* act) {
 
 void drawScreen1() {
   display.setTextSize(1);
-  display.setCursor(98, 0);
+  display.setCursor(104, 0);
   if (mqttConnected) display.print("MQ");
   else if (wifiConnected) display.print("WF");
   else display.print("--");
 
-  display.setCursor(98, 9);
-  display.printf("v%lu", (unsigned long)activeModel.version);
-
   display.setTextSize(2);
-  display.setCursor(16, 0);
+  display.setCursor(22, 0);
   int hour = getLocalHour();
   if (hour >= 0 && gps.time.isValid()) {
     if (hour < 10) display.print("0");
@@ -873,16 +612,14 @@ void drawScreen2() {
     display.print("HR:--");
   }
 
-  display.setCursor(48, 0);
+  display.setCursor(52, 0);
   if (hasGoodGpsFix()) {
     display.printf("V:%.1f", getSpeed());
   } else {
     display.printf("S:%lu", (unsigned long)gps.satellites.value());
   }
 
-  display.setCursor(92, 0);
-  display.printf("v%lu", (unsigned long)activeModel.version);
-  display.setCursor(114, 0);
+  display.setCursor(110, 0);
   display.print(mqttConnected ? "MQ" : "--");
   display.drawLine(0, 11, 127, 11, SSD1306_WHITE);
 
@@ -971,8 +708,7 @@ void handleNetwork() {
         mqttConnected = true;
         mqtt.publish(TOPIC_STATUS, "online", true);
         mqtt.subscribe(TOPIC_OLED);
-        mqtt.subscribe(TOPIC_MODEL);
-        Serial.println("[MQTT] Conectado y suscrito a esp32/cmd/oled y esp32/cmd/model");
+        Serial.println("[MQTT] Conectado y suscrito a esp32/cmd/oled");
       }
     }
   } else {
@@ -989,7 +725,7 @@ void stepAIAndMQTT() {
     lastAiTick = now;
     bool hasValidHr = (!isnan(filteredBPM) && fingerDetected());
     float outHr    = hasValidHr ? filteredBPM : 0.0f;
-    float outSpeed = getSpeed();
+    float outSpeed = getSpeed(); // Ya devuelve 0.0f si no hay fix válido
     pushWindowAndPredict(outHr, outSpeed, hasValidHr);
   }
 
@@ -1004,10 +740,10 @@ void stepAIAndMQTT() {
     float outSpeed = getSpeed();
 
     if (mqttConnected) {
-      char payload[220];
+      char payload[192];
       snprintf(payload, sizeof(payload),
-               "{\"hr\":%.1f,\"temp\":%.2f,\"speed\":%.2f,\"activity\":\"%s\",\"conf\":%.2f,\"model_ver\":%lu,\"source\":\"esp32-s3\"}",
-               outHr, outTemp, outSpeed, currentActivity, currentConfidence, (unsigned long)activeModel.version);
+               "{\"hr\":%.1f,\"temp\":%.2f,\"speed\":%.2f,\"activity\":\"%s\",\"conf\":%.2f,\"source\":\"esp32-s3\"}",
+               outHr, outTemp, outSpeed, currentActivity, currentConfidence);
       mqtt.publish(TOPIC_DATA, payload);
     }
   }
@@ -1019,7 +755,7 @@ void printSerialStatus() {
   lastSerialPrint = now;
 
   float hdopVal = gps.hdop.isValid() ? (float)gps.hdop.hdop() : 99.9f;
-  Serial.printf("IR:%lu | HR:%.1f(c:%.2f) | SPD:%.1f(S:%lu H:%.1f F:%d) | T:%.1f | ACT:%s(%.0f%% v%lu %luus) | MQ:%d\n",
+  Serial.printf("IR:%lu | HR:%.1f(c:%.2f) | SPD:%.1f(S:%lu H:%.1f F:%d) | T:%.1f | ACT:%s(%.0f%% %luus) | MQ:%d\n",
                 (unsigned long)lastIR,
                 (!isnan(filteredBPM) && fingerDetected()) ? filteredBPM : 0.0f,
                 lastCorr,
@@ -1030,7 +766,6 @@ void printSerialStatus() {
                 !isnan(temperatureC) ? temperatureC : 0.0f,
                 currentActivity,
                 currentConfidence * 100.0f,
-                (unsigned long)activeModel.version,
                 (unsigned long)lastInferUs,
                 mqttConnected ? 1 : 0);
 }
@@ -1042,22 +777,14 @@ void printSerialStatus() {
 void setup() {
   Serial.begin(115200);
   delay(1500);
-  Serial.println("\n=== RESWATCH v3 (Ciclo Cerrado MPU <-> MCU + LittleFS) ===");
+  Serial.println("\n=== RESWATCH v2 (5 Clases + GPS Anti-Deriva + 5Hz MQTT) ===");
 
   pinMode(BOOT_BTN_PIN, INPUT_PULLUP);
-
-  fsReady = LittleFS.begin(true);
-  if (fsReady && loadModelFromLittleFS()) {
-    Serial.printf("[ML] Cargado /model.bin desde LittleFS (v%lu)\n", (unsigned long)activeModel.version);
-  } else {
-    loadFallbackModelFromHeader();
-    Serial.println("[ML] Usando modelo respaldo de activity_nn.h (v1)");
-  }
 
   GPS.setRxBufferSize(1024);
   GPS.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX);
   delay(200);
-  GPS.print("$PMTK869,1,1*35\r\n");
+  GPS.print("$PMTK869,1,1*35\r\n"); // Habilita modo EASY (predicción de efemérides)
   Serial.println("[OK] GPS L80-R iniciado (EASY + filtro SAT>=5, HDOP<=2.8)");
 
   tempSensor.begin();
@@ -1088,7 +815,7 @@ void setup() {
     display.println("RESWATCH");
     display.setTextSize(1);
     display.setCursor(14, 42);
-    display.printf("IA v%lu + MPU Sync", (unsigned long)activeModel.version);
+    display.println("5 Clases + GPS");
     display.display();
     Serial.println("[OK] OLED detectada");
   } else {
@@ -1114,7 +841,6 @@ void loop() {
   readTemperature();
   handleBootButton();
   handleNetwork();
-  handlePendingModelUpdate();
   stepAIAndMQTT();
   updateDisplay();
   printSerialStatus();
