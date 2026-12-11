@@ -32,9 +32,9 @@
 //               CONFIGURACION WI-FI / MQTT
 // =====================================================
 
-const char* WIFI_SSID    = "";
-const char* WIFI_PASS    = "";
-const char* MQTT_HOST    = "192.168.137.133"; // IP Orange Pi
+const char* WIFI_SSID    = "TU_RED_WIFI_2_4GHZ";
+const char* WIFI_PASS    = "TU_PASSWORD_WIFI";
+const char* MQTT_HOST    = "192.168.1.50"; // IP de tu Orange Pi Zero 2W
 const int   MQTT_PORT    = 1883;
 const int   API_PORT     = 8000;
 const char* TOPIC_DATA   = "esp32/telemetry";
