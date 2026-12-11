@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RESWATCH | Orange Pi Zero 2W</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #111827;
+      --surface-alt: #0b1120;
+      --border: #1f2937;
+      --border-hi: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --hr: #fb7185;
+      --speed: #38bdf8;
+      --temp: #fbbf24;
+      --ai: #a78bfa;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #111c33 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .container { max-width: 1240px; margin: 0 auto; }
+
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between;
+      align-items: center; gap: 14px;
+      margin-bottom: 16px; padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 { font-size: 1.45rem; font-weight: 750; letter-spacing: -0.025em; }
+    .subtitle { color: var(--muted); font-size: 0.85rem; margin-top: 3px; }
+
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(17, 24, 39, 0.85); border: 1px solid var(--border-hi);
+      font-size: 0.8rem; font-weight: 500;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+    .dot.warn { background: var(--warn); }
+    .dot.err { background: var(--err); }
+
+    .oled-panel {
+      background: linear-gradient(180deg, rgba(17,24,39,0.95), rgba(11,17,32,0.95));
+      border: 1px solid var(--border-hi);
+      border-radius: 16px;
+      padding: 14px 18px;
+      margin-bottom: 16px;
+    }
+
+    .oled-panel-head {
+      display: flex; flex-wrap: wrap; justify-content: space-between;
+      align-items: center; gap: 10px; margin-bottom: 10px;
+    }
+
+    .oled-title { font-size: 0.92rem; font-weight: 700; }
+    .oled-feedback { font-size: 0.8rem; color: var(--muted); }
+    .oled-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+    input[type="text"] {
+      flex: 1; min-width: 220px;
+      background: #060a12; color: var(--text);
+      border: 1px solid var(--border-hi); border-radius: 10px;
+      padding: 8px 12px; font-size: 0.86rem; outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--speed); box-shadow: 0 0 0 2px rgba(56,189,248,0.18); }
+
+    button {
+      background: #1e293b; color: var(--text);
+      border: 1px solid var(--border-hi);
+      padding: 8px 13px; border-radius: 10px;
+      font-size: 0.83rem; font-weight: 600; cursor: pointer;
+      transition: transform 0.1s, background 0.15s, border-color 0.15s;
+    }
+    button:hover { background: #293548; border-color: #64748b; }
+    button:active { transform: scale(0.98); }
+    button.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: #38bdf8; }
+    button.primary:hover { filter: brightness(1.08); }
+    button.active { border-color: var(--warn); color: var(--warn); }
+
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 10px;
+      margin-bottom: 16px; align-items: center; justify-content: space-between;
+    }
+    .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+    .meta-info { font-size: 0.81rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+    /* Cuadrícula 2x2 y modo 1 por fila */
+    .oled-row select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      outline: none;
+    }
+    .ml-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    button.danger {
+      background: #7f1d1d;
+      border-color: #ef4444;
+      color: #fef2f2;
+    }
+    button.danger:hover {
+      background: #991b1b;
+    }
+    .panels-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .panels-grid.list-mode {
+      grid-template-columns: 1fr;
+    }
+
+    @media (max-width: 860px) {
+      .panels-grid { grid-template-columns: 1fr; }
+    }
+
+    .panel-card {
+      background: linear-gradient(180deg, rgba(17,24,39,0.93), rgba(11,17,32,0.97));
+      border: 1px solid var(--border-hi);
+      border-radius: 16px;
+      padding: 16px 18px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .panel-card:hover {
+      border-color: #475569;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+    }
+
+    .panel-card.hidden-card {
+      display: none;
+    }
+
+    .panel-card.expanded {
+      grid-column: 1 / -1;
+      border-color: var(--accent, var(--speed));
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25), 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+
+    .panel-card::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 3px;
+      background: var(--accent, var(--border-hi));
+    }
+
+    .panel-head {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 10px; margin-bottom: 6px;
+    }
+
+    .panel-head-left {
+      display: flex; align-items: center; gap: 8px;
+    }
+
+    .panel-label {
+      font-size: 0.84rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--accent);
+    }
+
+    .expand-pill {
+      font-size: 0.72rem;
+      color: var(--muted);
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid var(--border-hi);
+      border-radius: 999px;
+      padding: 2px 8px;
+    }
+
+    .panel-card.expanded .expand-pill {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    .panel-reading {
+      font-size: 1.55rem; font-weight: 800; font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+    .panel-unit { font-size: 0.85rem; font-weight: 500; color: var(--muted); margin-left: 4px; }
+
+    .panel-sub {
+      display: flex; justify-content: space-between;
+      font-size: 0.78rem; color: var(--muted);
+      margin-bottom: 10px; font-variant-numeric: tabular-nums;
+    }
+
+    canvas {
+      width: 100%; height: 215px; display: block;
+      background: #060a12; border-radius: 12px;
+      border: 1px solid rgba(51, 65, 85, 0.45);
+      cursor: crosshair;
+    }
+
+    .panel-card.expanded canvas {
+      height: 410px;
+    }
+
+    /* Celda 4: Actividad Predicha + Confianza */
+    .activity-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #060a12;
+      border-radius: 12px;
+      border: 1px solid rgba(51, 65, 85, 0.45);
+      padding: 20px;
+      min-height: 215px;
+      text-align: center;
+      gap: 12px;
+    }
+
+    .panel-card.expanded .activity-body {
+      min-height: 390px;
+      gap: 18px;
+    }
+
+    .act-icon {
+      width: 64px; height: 64px;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 16px;
+      background: rgba(167, 139, 250, 0.12);
+      border: 1px solid rgba(167, 139, 250, 0.35);
+      color: var(--ai);
+    }
+
+    .panel-card.expanded .act-icon {
+      width: 88px; height: 88px;
+    }
+
+    .act-name {
+      font-size: 2.3rem;
+      font-weight: 850;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--ai);
+      line-height: 1;
+    }
+
+    .panel-card.expanded .act-name {
+      font-size: 3.4rem;
+    }
+
+    .conf-wrap { width: 100%; max-width: 300px; }
+    .panel-card.expanded .conf-wrap { max-width: 420px; }
+    .conf-row {
+      display: flex; justify-content: space-between;
+      font-size: 0.82rem; color: var(--muted); margin-bottom: 6px;
+    }
+    .conf-track {
+      width: 100%; height: 10px;
+      background: #1e293b; border-radius: 999px; overflow: hidden;
+    }
+    .conf-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #8b5cf6, #38bdf8);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>RESWATCH &middot; Telemetría y Control OLED</h1>
+        <div class="subtitle">Orange Pi Zero 2W &middot; MQTT &harr; FastAPI &harr; WebSocket</div>
+      </div>
+      <div class="badges">
+        <div class="badge"><span id="dot-ws" class="dot warn"></span><span id="txt-ws">WebSocket: conectando</span></div>
+        <div class="badge"><span id="dot-mqtt" class="dot warn"></span><span id="txt-mqtt">MQTT: esperando</span></div>
+        <div class="badge"><span id="dot-dev" class="dot err"></span><span id="txt-dev">ESP32: offline</span></div>
+        <div class="badge"><span id="txt-hz">0.0 Hz</span></div>
+        <div class="badge"><span id="dot-model" class="dot warn"></span><span id="txt-model">IA: OPI v-- | ESP32 v--</span></div>
+      </div>
+    </header>
+
+    <section class="oled-panel">
+      <div class="oled-panel-head">
+        <div class="oled-title">Control Inalámbrico de Pantalla OLED (Actuador)</div>
+        <div class="oled-feedback" id="oled-feedback">Topic MQTT: esp32/cmd/oled</div>
+      </div>
+      <div class="oled-row" style="margin-bottom: 10px;">
+        <button id="btn-scr1" class="primary">Pantalla 1: Completa</button>
+        <button id="btn-scr2" class="primary">Pantalla 2: Actividad + Ícono</button>
+        <button id="btn-clear-oled">Quitar texto</button>
+      </div>
+      <div class="oled-row">
+        <input id="oled-text" type="text" maxlength="48" placeholder="Escribe un texto para mostrar en la OLED (ej. HIDRATATE!)" />
+        <button id="btn-send-text">Enviar texto a OLED</button>
+      </div>
+    </section>
+
+    <section class="ml-panel">
+      <div class="oled-panel-head">
+        <div class="oled-title">Entrenamiento Local IA &amp; Etiquetado Supervisado (MPU &harr; MCU)</div>
+        <div class="oled-feedback" id="ml-feedback">Cargando estado ML...</div>
+      </div>
+      <div class="oled-row" style="margin-bottom: 10px;">
+        <select id="rec-label">
+          <option value="rest">rest (Reposo)</option>
+          <option value="walk">walk (Caminata)</option>
+          <option value="run">run (Trote)</option>
+          <option value="bike">bike (Bicicleta)</option>
+          <option value="static">static (Estático)</option>
+        </select>
+        <button id="btn-rec-toggle" class="primary">Iniciar grabación (2 Hz)</button>
+        <button id="btn-rec-discard">Descartar última sesión</button>
+        <span class="oled-feedback" id="rec-counter">Sesión: 0 filas &middot; Extra: 0 &middot; Base: 0</span>
+      </div>
+      <div class="oled-row">
+        <select id="ml-interval">
+          <option value="0">Reentrenamiento: Manual</option>
+          <option value="15">Cada 15 min</option>
+          <option value="60">Cada 1 hora</option>
+          <option value="360">Cada 6 horas</option>
+          <option value="1440">Cada 24 horas</option>
+        </select>
+        <button id="btn-retrain" class="primary">Reentrenar y Enviar a ESP32</button>
+        <button id="btn-push-model">Reenviar último .bin</button>
+      </div>
+    </section>
+
+    <div class="controls">
+      <div class="btn-group">
+        <button id="btn-layout">Vista: Cuadrícula 2×2</button>
+        <button id="btn-pause">Pausar gráficas</button>
+        <button id="btn-clear">Limpiar historial</button>
+        <button id="btn-csv">Exportar CSV</button>
+      </div>
+      <div class="meta-info" id="meta-info">Fuente: -- &middot; Muestras: 0 &middot; Último dato: --</div>
+    </div>
+
+    <!-- Cuadrícula 2x2 o 1 por fila; clic en cualquier panel para ampliarlo -->
+    <section class="panels-grid" id="panels-grid">
+      <!-- 1. Ritmo Cardíaco -->
+      <div class="panel-card" data-panel="hr" style="--accent: var(--hr)">
+        <div class="panel-head">
+          <div class="panel-head-left">
+            <span class="panel-label">1. Ritmo Cardíaco</span>
+            <span class="expand-pill">Ampliar</span>
+          </div>
+          <span class="panel-reading"><span id="val-hr">--</span><span class="panel-unit">BPM</span></span>
+        </div>
+        <div class="panel-sub">
+          <span id="stats-hr">Mín: -- · Máx: --</span>
+          <span id="avg-hr">Prom: --</span>
+        </div>
+        <canvas id="chart-hr"></canvas>
+      </div>
+
+      <!-- 2. Velocidad -->
+      <div class="panel-card" data-panel="speed" style="--accent: var(--speed)">
+        <div class="panel-head">
+          <div class="panel-head-left">
+            <span class="panel-label">2. Velocidad</span>
+            <span class="expand-pill">Ampliar</span>
+          </div>
+          <span class="panel-reading"><span id="val-speed">--</span><span class="panel-unit">km/h</span></span>
+        </div>
+        <div class="panel-sub">
+          <span id="stats-speed">0.00 m/s · Máx: --</span>
+          <span id="avg-speed">Prom: --</span>
+        </div>
+        <canvas id="chart-speed"></canvas>
+      </div>
+
+      <!-- 3. Temperatura -->
+      <div class="panel-card" data-panel="temp" style="--accent: var(--temp)">
+        <div class="panel-head">
+          <div class="panel-head-left">
+            <span class="panel-label">3. Temperatura</span>
+            <span class="expand-pill">Ampliar</span>
+          </div>
+          <span class="panel-reading"><span id="val-temp">--</span><span class="panel-unit">&deg;C</span></span>
+        </div>
+        <div class="panel-sub">
+          <span id="stats-temp">Mín: -- · Máx: --</span>
+          <span id="avg-temp">Prom: --</span>
+        </div>
+        <canvas id="chart-temp"></canvas>
+      </div>
+
+      <!-- 4. Actividad Predicha + Confianza -->
+      <div class="panel-card" data-panel="activity" style="--accent: var(--ai)">
+        <div class="panel-head">
+          <div class="panel-head-left">
+            <span class="panel-label">4. Actividad Predicha (IA)</span>
+            <span class="expand-pill">Ampliar</span>
+          </div>
+          <span class="panel-reading" style="font-size: 1rem; color: var(--muted);">ESP32-S3</span>
+        </div>
+        <div class="panel-sub">
+          <span>Red neuronal en C++ puro</span>
+          <span id="act-oled-state">OLED: Pantalla 1</span>
+        </div>
+        <div class="activity-body">
+          <div class="act-icon" id="act-icon"></div>
+          <div class="act-name" id="val-act">WAIT</div>
+          <div class="conf-wrap">
+            <div class="conf-row">
+              <span>Confianza del modelo</span>
+              <strong id="val-conf" style="color: var(--text);">0%</strong>
+            </div>
+            <div class="conf-track">
+              <div class="conf-fill" id="conf-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const MAX_POINTS = 150; // 30 segundos a 5 Hz
+    let samples = [];
+    let recentArrivals = [];
+    let paused = false;
+    let ws = null;
+    let expandedPanel = null;
+    let listMode = localStorage.getItem("reswatch_layout") === "list";
+    const hoverState = { "chart-hr": null, "chart-speed": null, "chart-temp": null };
+
+    const ACT_ICONS = {
+      rest: `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="10" y1="8" x2="10" y2="16"/><line x1="14" y1="8" x2="14" y2="16"/></svg>`,
+      walk: `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2"/><path d="M12 7v6l-3 6"/><path d="M12 13l3 6"/><path d="M9 10l3-1 3 2"/></svg>`,
+      run: `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="15" cy="5" r="2"/><path d="M14 8l-3 5 4 3 1 4"/><path d="M11 13l-4 3-2 3"/><path d="M9 10l5-2 4 2"/></svg>`,
+      bike: `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="16.5" r="3.5"/><circle cx="17.5" cy="16.5" r="3.5"/><path d="M6.5 16.5L11 9h4l2.5 7.5"/><path d="M11 9l1.5 7.5h-6"/><path d="M14 6h3"/></svg>`,
+      static: `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/></svg>`,
+      wait: `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12"/><path d="M6 20h12"/><path d="M7 4l5 8-5 8"/><path d="M17 4l-5 8 5 8"/></svg>`,
+    };
+
+    const ACT_COLORS = {
+      rest: "#22c55e",
+      walk: "#38bdf8",
+      run: "#fb7185",
+      bike: "#a78bfa",
+      static: "#f97316",
+      wait: "#94a3b8",
+    };
+
+    const els = {
+      grid: document.getElementById("panels-grid"),
+      cards: Array.from(document.querySelectorAll(".panel-card")),
+      btnLayout: document.getElementById("btn-layout"),
+      dotWs: document.getElementById("dot-ws"),
+      txtWs: document.getElementById("txt-ws"),
+      dotMqtt: document.getElementById("dot-mqtt"),
+      txtMqtt: document.getElementById("txt-mqtt"),
+      dotDev: document.getElementById("dot-dev"),
+      txtDev: document.getElementById("txt-dev"),
+      txtHz: document.getElementById("txt-hz"),
+      oledFeedback: document.getElementById("oled-feedback"),
+      oledText: document.getElementById("oled-text"),
+      actOledState: document.getElementById("act-oled-state"),
+      metaInfo: document.getElementById("meta-info"),
+      valAct: document.getElementById("val-act"),
+      valConf: document.getElementById("val-conf"),
+      confFill: document.getElementById("conf-fill"),
+      actIcon: document.getElementById("act-icon"),
+      valHr: document.getElementById("val-hr"),
+      statsHr: document.getElementById("stats-hr"),
+      avgHr: document.getElementById("avg-hr"),
+      valSpeed: document.getElementById("val-speed"),
+      statsSpeed: document.getElementById("stats-speed"),
+      avgSpeed: document.getElementById("avg-speed"),
+      valTemp: document.getElementById("val-temp"),
+      statsTemp: document.getElementById("stats-temp"),
+      avgTemp: document.getElementById("avg-temp"),
+      btnPause: document.getElementById("btn-pause"),
+      btnClear: document.getElementById("btn-clear"),
+      btnCsv: document.getElementById("btn-csv"),
+    };
+
+    function applyLayout() {
+      els.grid.classList.toggle("list-mode", listMode);
+      els.btnLayout.textContent = listMode ? "Vista: 1 por fila" : "Vista: Cuadrícula 2×2";
+      localStorage.setItem("reswatch_layout", listMode ? "list" : "grid");
+      requestAnimationFrame(render);
+    }
+
+    function setExpanded(panelId) {
+      expandedPanel = (expandedPanel === panelId) ? null : panelId;
+      els.cards.forEach(card => {
+        const id = card.dataset.panel;
+        const pill = card.querySelector(".expand-pill");
+        if (expandedPanel === null) {
+          card.classList.remove("expanded", "hidden-card");
+          if (pill) pill.textContent = "Ampliar";
+        } else if (id === expandedPanel) {
+          card.classList.add("expanded");
+          card.classList.remove("hidden-card");
+          if (pill) pill.textContent = "✕ Volver (Esc)";
+        } else {
+          card.classList.remove("expanded");
+          card.classList.add("hidden-card");
+        }
+      });
+      requestAnimationFrame(render);
+    }
+
+    els.btnLayout.addEventListener("click", () => {
+      if (expandedPanel !== null) setExpanded(null);
+      listMode = !listMode;
+      applyLayout();
+    });
+
+    els.cards.forEach(card => {
+      card.addEventListener("click", () => setExpanded(card.dataset.panel));
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && expandedPanel !== null) {
+        setExpanded(null);
+      }
+    });
+
+    async function sendOled(cmd, value = null) {
+      try {
+        const res = await fetch("/api/oled", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cmd, value }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Error enviando comando");
+        els.oledFeedback.textContent = `Enviado: ${JSON.stringify(data.payload)}`;
+        els.oledFeedback.style.color = "#22c55e";
+        if (cmd === "screen") els.actOledState.textContent = `OLED: Pantalla ${value}`;
+        else if (cmd === "text") els.actOledState.textContent = `OLED: "${value}"`;
+        else if (cmd === "clear") els.actOledState.textContent = "OLED: texto limpiado";
+      } catch (err) {
+        els.oledFeedback.textContent = `Error: ${err.message}`;
+        els.oledFeedback.style.color = "#ef4444";
+      }
+    }
+
+    document.getElementById("btn-scr1").addEventListener("click", () => sendOled("screen", 1));
+    document.getElementById("btn-scr2").addEventListener("click", () => sendOled("screen", 2));
+    document.getElementById("btn-clear-oled").addEventListener("click", () => sendOled("clear"));
+    document.getElementById("btn-send-text").addEventListener("click", () => {
+      const txt = els.oledText.value.trim();
+      if (txt) sendOled("text", txt);
+    });
+    els.oledText.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        const txt = els.oledText.value.trim();
+        if (txt) sendOled("text", txt);
+      }
+    });
+
+    function setBadge(dotEl, txtEl, state, text) {
+      dotEl.className = "dot " + state;
+      txtEl.textContent = text;
+    }
+
+    function updateStatus(mqttConnected, deviceStatus) {
+      setBadge(els.dotMqtt, els.txtMqtt, mqttConnected ? "ok" : "err",
+        mqttConnected ? "MQTT: conectado" : "MQTT: desconectado");
+      const isOnline = deviceStatus === "online";
+      setBadge(els.dotDev, els.txtDev, isOnline ? "ok" : "err",
+        `ESP32: ${deviceStatus || "offline"}`);
+    }
+
+    function setupHover(canvasId) {
+      const canvas = document.getElementById(canvasId);
+      canvas.addEventListener("mousemove", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        hoverState[canvasId] = e.clientX - rect.left;
+        render();
+      });
+      canvas.addEventListener("mouseleave", () => {
+        hoverState[canvasId] = null;
+        render();
+      });
+    }
+    ["chart-hr", "chart-speed", "chart-temp"].forEach(setupHover);
+
+    function drawChart(canvasId, series, colorHex, rgbaFillTop, defaultMin, defaultMax, unit, decimals) {
+      const canvas = document.getElementById(canvasId);
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      const width = Math.max(260, Math.floor(rect.width));
+      const height = Math.max(180, Math.floor(rect.height));
+
+      if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+      }
+
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const padL = 46, padR = 16, padT = 16, padB = 24;
+      const plotW = width - padL - padR;
+      const plotH = height - padT - padB;
+
+      const values = series.map(p => p.v);
+      let minVal = defaultMin, maxVal = defaultMax;
+      if (values.length > 0) {
+        const dataMin = Math.min(...values);
+        const dataMax = Math.max(...values);
+        const span = Math.max(dataMax - dataMin, 2);
+        const margin = span * 0.22;
+        minVal = Math.min(defaultMin, dataMin - margin);
+        maxVal = Math.max(defaultMax, dataMax + margin);
+      }
+
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.11)";
+      ctx.fillStyle = "#64748b";
+      ctx.font = "11px system-ui, sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 1;
+
+      for (let i = 0; i <= 4; i++) {
+        const ratio = i / 4;
+        const y = padT + plotH * ratio;
+        const val = maxVal - (maxVal - minVal) * ratio;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(width - padR, y);
+        ctx.stroke();
+        ctx.fillText(val.toFixed(decimals), padL - 7, y);
+      }
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = "#475569";
+      if (series.length >= 2) {
+        const totalSec = Math.max(1, Math.round(series[series.length - 1].ts - series[0].ts));
+        ctx.fillText(`-${totalSec}s`, padL + 10, height - 15);
+        ctx.fillText(`-${Math.round(totalSec / 2)}s`, padL + plotW / 2, height - 15);
+        ctx.fillText("Ahora", width - padR - 14, height - 15);
+      }
+
+      if (values.length < 2) {
+        ctx.fillStyle = "#475569";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "13px system-ui, sans-serif";
+        ctx.fillText("Esperando señal en vivo...", padL + plotW / 2, padT + plotH / 2);
+        return;
+      }
+
+      const avg = values.reduce((a, b) => a + b, 0) / values.length;
+      const avgY = padT + plotH - ((avg - minVal) / (maxVal - minVal || 1)) * plotH;
+      ctx.save();
+      ctx.setLineDash([4, 5]);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
+      ctx.beginPath();
+      ctx.moveTo(padL, avgY);
+      ctx.lineTo(width - padR, avgY);
+      ctx.stroke();
+      ctx.restore();
+
+      const pts = values.map((v, idx) => ({
+        x: padL + (idx / Math.max(values.length - 1, 1)) * plotW,
+        y: padT + plotH - ((v - minVal) / (maxVal - minVal || 1)) * plotH,
+        v,
+        ts: series[idx].ts,
+      }));
+
+      function traceSmoothPath() {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length - 1; i++) {
+          const xc = (pts[i].x + pts[i + 1].x) / 2;
+          const yc = (pts[i].y + pts[i + 1].y) / 2;
+          ctx.quadraticCurveTo(pts[i].x, pts[i].y, xc, yc);
+        }
+        const last = pts[pts.length - 1];
+        ctx.lineTo(last.x, last.y);
+      }
+
+      traceSmoothPath();
+      ctx.lineTo(pts[pts.length - 1].x, padT + plotH);
+      ctx.lineTo(pts[0].x, padT + plotH);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+      grad.addColorStop(0, rgbaFillTop);
+      grad.addColorStop(1, "rgba(6, 10, 18, 0.0)");
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.save();
+      traceSmoothPath();
+      ctx.strokeStyle = colorHex;
+      ctx.lineWidth = 2.4;
+      ctx.shadowColor = colorHex;
+      ctx.shadowBlur = 8;
+      ctx.lineJoin = "round";
+      ctx.stroke();
+      ctx.restore();
+
+      const last = pts[pts.length - 1];
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, 6.5, 0, Math.PI * 2);
+      ctx.fillStyle = rgbaFillTop;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, 3.4, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+
+      const hx = hoverState[canvasId];
+      if (hx !== null && hx >= padL && hx <= width - padR) {
+        const rel = (hx - padL) / plotW;
+        const idx = Math.max(0, Math.min(pts.length - 1, Math.round(rel * (pts.length - 1))));
+        const p = pts[idx];
+
+        ctx.save();
+        ctx.strokeStyle = "rgba(248, 250, 252, 0.28)";
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(p.x, padT);
+        ctx.lineTo(p.x, padT + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = colorHex;
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        const timeLabel = new Date(p.ts * 1000).toLocaleTimeString();
+        const label = `${p.v.toFixed(decimals)} ${unit} · ${timeLabel}`;
+        ctx.font = "600 11px system-ui, sans-serif";
+        const tw = ctx.measureText(label).width + 14;
+        const bx = Math.min(width - padR - tw, Math.max(padL, p.x - tw / 2));
+        const by = padT + 4;
+
+        ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+        ctx.strokeStyle = colorHex;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, tw, 24, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, bx + tw / 2, by + 12);
+      }
+    }
+
+    function updateActivityCard(actRaw, confRaw) {
+      const act = (actRaw || "wait").toLowerCase();
+      const col = ACT_COLORS[act] || "#a78bfa";
+      const pct = Math.round(Math.max(0, Math.min(1, confRaw || 0)) * 100);
+
+      els.actIcon.innerHTML = ACT_ICONS[act] || ACT_ICONS.wait;
+      els.actIcon.style.color = col;
+      els.actIcon.style.borderColor = `${col}66`;
+      els.actIcon.style.background = `${col}1f`;
+      els.valAct.textContent = act.toUpperCase();
+      els.valAct.style.color = col;
+      els.valConf.textContent = `${pct}%`;
+      els.confFill.style.width = `${pct}%`;
+    }
+
+    function render() {
+      const visible = samples.slice(-MAX_POINTS);
+      const hrSeries = visible.map(s => ({ v: s.hr, ts: s.ts }));
+      const spdSeries = visible.map(s => ({ v: s.speed, ts: s.ts }));
+      const tmpSeries = visible.map(s => ({ v: s.temp, ts: s.ts }));
+
+      if (visible.length > 0) {
+        const last = visible[visible.length - 1];
+        const hrs = hrSeries.map(p => p.v);
+        const spds = spdSeries.map(p => p.v);
+        const tmps = tmpSeries.map(p => p.v);
+
+        els.valHr.textContent = last.hr.toFixed(0);
+        els.valSpeed.textContent = last.speed.toFixed(1);
+        els.valTemp.textContent = last.temp.toFixed(2);
+
+        const avgHr = hrs.reduce((a, b) => a + b, 0) / hrs.length;
+        const avgSpd = spds.reduce((a, b) => a + b, 0) / spds.length;
+        const avgTmp = tmps.reduce((a, b) => a + b, 0) / tmps.length;
+
+        els.statsHr.textContent = `Mín: ${Math.min(...hrs).toFixed(0)} · Máx: ${Math.max(...hrs).toFixed(0)} BPM`;
+        els.avgHr.textContent = `Prom: ${avgHr.toFixed(1)} BPM`;
+
+        els.statsSpeed.textContent = `${(last.speed / 3.6).toFixed(2)} m/s · Máx: ${Math.max(...spds).toFixed(1)} km/h`;
+        els.avgSpeed.textContent = `Prom: ${avgSpd.toFixed(1)} km/h`;
+
+        els.statsTemp.textContent = `Mín: ${Math.min(...tmps).toFixed(1)} · Máx: ${Math.max(...tmps).toFixed(1)} °C`;
+        els.avgTemp.textContent = `Prom: ${avgTmp.toFixed(2)} °C`;
+
+        updateActivityCard(last.activity, last.conf);
+
+        const dt = new Date(last.ts * 1000).toLocaleTimeString();
+        els.metaInfo.textContent = `Fuente: ${last.source} · Muestras: ${samples.length} · Último dato: ${dt}`;
+      } else {
+        els.valHr.textContent = "--";
+        els.valSpeed.textContent = "--";
+        els.valTemp.textContent = "--";
+        updateActivityCard("wait", 0);
+        els.metaInfo.textContent = "Fuente: -- · Muestras: 0 · Último dato: --";
+      }
+
+      drawChart("chart-hr", hrSeries, "#fb7185", "rgba(251, 113, 133, 0.28)", 50, 140, "BPM", 0);
+      drawChart("chart-speed", spdSeries, "#38bdf8", "rgba(56, 189, 248, 0.26)", 0, 15, "km/h", 1);
+      drawChart("chart-temp", tmpSeries, "#fbbf24", "rgba(251, 191, 36, 0.25)", 25, 39, "°C", 1);
+    }
+
+    setInterval(() => {
+      const cutoff = performance.now() - 2000;
+      recentArrivals = recentArrivals.filter(t => t >= cutoff);
+      els.txtHz.textContent = `${(recentArrivals.length / 2.0).toFixed(1)} Hz`;
+    }, 500);
+
+    let latestMlState = null;
+
+    function updateModelBadge(ml) {
+      if (!ml) return;
+      latestMlState = ml;
+      const opiV = ml.model_ver ? `v${ml.model_ver}` : "v--";
+      const espV = ml.esp32_model_ver ? `v${ml.esp32_model_ver}` : "v--";
+      const dotM = document.getElementById("dot-model");
+      const txtM = document.getElementById("txt-model");
+      txtM.textContent = `IA: OPI ${opiV} | ESP32 ${espV}`;
+      if (ml.model_ver && ml.esp32_model_ver && ml.model_ver === ml.esp32_model_ver) {
+        dotM.className = "dot ok";
+      } else if (ml.model_ver) {
+        dotM.className = "dot warn";
+      } else {
+        dotM.className = "dot err";
+      }
+    }
+
+    function renderMlState(ml) {
+      if (!ml) return;
+      updateModelBadge(ml);
+      const fb = document.getElementById("ml-feedback");
+      const accTxt = ml.accuracy != null ? `Acc ${(ml.accuracy * 100).toFixed(1)}% · MinF1 ${(ml.min_class_f1 * 100).toFixed(1)}%` : "Sin métricas";
+      fb.textContent = `${ml.last_train_msg || "Listo"} (${accTxt})`;
+
+      const btnRec = document.getElementById("btn-rec-toggle");
+      const selLbl = document.getElementById("rec-label");
+      if (ml.rec_active) {
+        btnRec.textContent = `Detener grabación (${ml.rec_label})`;
+        btnRec.className = "danger";
+        selLbl.disabled = true;
+      } else {
+        btnRec.textContent = "Iniciar grabación (2 Hz)";
+        btnRec.className = "primary";
+        selLbl.disabled = false;
+      }
+
+      const selInt = document.getElementById("ml-interval");
+      if (ml.interval_minutes !== undefined) {
+        selInt.value = String(ml.interval_minutes);
+      }
+
+      const recCnt = document.getElementById("rec-counter");
+      recCnt.textContent = `Sesión: ${ml.rec_session_rows || 0} filas · Extra: ${ml.extra_rows || 0} · Base: ${ml.base_rows || 0}`;
+
+      const btnRetrain = document.getElementById("btn-retrain");
+      btnRetrain.disabled = Boolean(ml.is_training);
+      btnRetrain.textContent = ml.is_training ? "Entrenando en Orange Pi..." : "Reentrenar y Enviar a ESP32";
+    }
+
+    document.getElementById("btn-rec-toggle").addEventListener("click", async () => {
+      const active = latestMlState && latestMlState.rec_active;
+      const url = active ? "/api/record/stop" : "/api/record/start";
+      const body = active ? {} : { label: document.getElementById("rec-label").value };
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (data.ml) renderMlState(data.ml);
+    });
+
+    document.getElementById("btn-rec-discard").addEventListener("click", async () => {
+      const res = await fetch("/api/record/discard_last", { method: "POST" });
+      const data = await res.json();
+      if (data.ml) renderMlState(data.ml);
+    });
+
+    document.getElementById("ml-interval").addEventListener("change", async (e) => {
+      const res = await fetch("/api/ml/schedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ interval_minutes: Number(e.target.value) }),
+      });
+      const data = await res.json();
+      if (data.ml) renderMlState(data.ml);
+    });
+
+    document.getElementById("btn-retrain").addEventListener("click", async () => {
+      const fb = document.getElementById("ml-feedback");
+      fb.textContent = "Entrenando MLP en Orange Pi...";
+      const res = await fetch("/api/ml/retrain", { method: "POST" });
+      const data = await res.json();
+      if (data.ml) renderMlState(data.ml);
+    });
+
+    document.getElementById("btn-push-model").addEventListener("click", async () => {
+      const fb = document.getElementById("ml-feedback");
+      const res = await fetch("/api/ml/push", { method: "POST" });
+      const data = await res.json();
+      if (res.ok) fb.textContent = `Notificación enviada a ESP32 para descargar v${data.model_ver}`;
+      else fb.textContent = `Error: ${data.detail || "No se pudo enviar"}`;
+    });
+
+    function connectWS() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws/dashboard`);
+      ws.onopen = () => setBadge(els.dotWs, els.txtWs, "ok", "WebSocket: conectado");
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "init") {
+          updateStatus(msg.mqtt_connected, msg.device_status);
+          samples = msg.history || [];
+          if (msg.ml) renderMlState(msg.ml);
+          render();
+        } else if (msg.type === "ml_status") {
+          if (msg.ml) renderMlState(msg.ml);
+        } else if (msg.type === "status") {
+          updateStatus(msg.mqtt_connected, msg.device_status);
+        } else if (msg.type === "telemetry") {
+          updateStatus(msg.mqtt_connected, msg.device_status);
+          if (latestMlState) {
+            if (msg.esp32_model_ver !== undefined && msg.esp32_model_ver !== null) {
+              latestMlState.esp32_model_ver = msg.esp32_model_ver;
+              updateModelBadge(latestMlState);
+            }
+            if (msg.rec_session_rows !== undefined) {
+              latestMlState.rec_session_rows = msg.rec_session_rows;
+              document.getElementById("rec-counter").textContent =
+                `Sesión: ${latestMlState.rec_session_rows || 0} filas · Extra: ${latestMlState.extra_rows || 0} · Base: ${latestMlState.base_rows || 0}`;
+            }
+          }
+          recentArrivals.push(performance.now());
+          samples.push(msg.data);
+          if (samples.length > 3000) samples.shift();
+          if (!paused) render();
+        }
+      };
+      ws.onclose = () => {
+        setBadge(els.dotWs, els.txtWs, "err", "WebSocket: reconectando...");
+        setTimeout(connectWS, 2000);
+      };
+    }
+
+    els.btnPause.addEventListener("click", () => {
+      paused = !paused;
+      els.btnPause.textContent = paused ? "Reanudar gráficas" : "Pausar gráficas";
+      els.btnPause.classList.toggle("active", paused);
+      if (!paused) render();
+    });
+
+    els.btnClear.addEventListener("click", () => { samples = []; render(); });
+
+    els.btnCsv.addEventListener("click", () => {
+      if (samples.length === 0) return;
+      const header = "timestamp,source,hr_bpm,temp_c,speed_kmh,activity,conf\n";
+      const rows = samples
+        .map(s => `${new Date(s.ts * 1000).toISOString()},${s.source},${s.hr},${s.temp},${s.speed},${s.activity || ""},${s.conf || 0}`)
+        .join("\n");
+      const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `telemetria_reswatch_${Date.now()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    window.addEventListener("resize", render);
+    applyLayout();
+    connectWS();
+  </script>
+</body>
+</html>

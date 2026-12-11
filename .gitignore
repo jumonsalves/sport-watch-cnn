@@ -1,0 +1,22 @@
+# PlatformIO y compilados
+.pio/
+.vscode/
+*.elf
+*.bin
+
+# Credenciales y entorno
+firmware/include/secrets.h
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Datos temporales de Docker / Mosquitto
+orangepi/mosquitto/data/
+orangepi/mosquitto/log/
+
+# Modelos y logs generados en tiempo de ejecución
+orangepi/data/model_*.bin
+orangepi/data/ml_state.json

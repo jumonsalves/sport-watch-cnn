@@ -1,0 +1,30 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: telemetry-mosquitto
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    mem_limit: 64m
+
+  telemetry-web:
+    build: ./app
+    container_name: telemetry-web
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - MQTT_HOST=mosquitto
+      - MQTT_PORT=1883
+      - MQTT_TOPIC_DATA=esp32/telemetry
+      - MQTT_TOPIC_STATUS=esp32/status
+      - MQTT_TOPIC_OLED_CMD=esp32/cmd/oled
+      - MQTT_TOPIC_MODEL_CMD=esp32/cmd/model
+      - DATA_DIR=/app/data
+    mem_limit: 320m
