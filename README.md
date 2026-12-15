@@ -38,15 +38,29 @@ flowchart TB
 
 | Etapa del curso | Pregunta de diseño | Evidencia |
 | --- | --- | --- |
-| Miniproyecto 1 · 30 % | ¿Cómo medir, etiquetar y clasificar con el mismo dispositivo? | [Montaje y pruebas del reloj](docs/infografia_miniproyecto1_reswatch.pdf), [grabador autónomo](firmware/tools/reswatch_dataset_recorder.cpp) y [red en C++](firmware/include/activity_nn.h) |
+| Miniproyecto 1 · 30 % | ¿Cómo medir, etiquetar y clasificar con el mismo dispositivo? | [Diseño de la placa](#diseño-de-la-placa-en-kicad), [pruebas del reloj](docs/infografia_miniproyecto1_reswatch.pdf), [grabador autónomo](firmware/tools/reswatch_dataset_recorder.cpp) y [red en C++](firmware/include/activity_nn.h) |
 | Miniproyecto 2 · 30 % | ¿Cómo observar los sensores y actuar sobre la OLED a distancia? | [Arquitectura de comunicación](docs/infografia_miniproyecto2_reswatch.pdf), [panel web y control remoto](#4-telemetría-y-control-inalámbrico) y [monitor de terminal](orangepi/app/tui.py) |
 | Proyecto final · 40 % | ¿Cómo entrenar en la Orange Pi y cambiar el modelo que ejecuta el reloj? | [Entrenador local](orangepi/app/trainer.py), [base de datos](orangepi/data/dataset_base.csv) y [ciclo de actualización](#5-reentrenamiento-y-actualización-del-modelo) |
 
 ## 2. Reloj y procesamiento de señales
 
-### Montaje en PCB propia
+### Diseño de la placa en KiCad
 
-La placa integra el ESP32-S3 soldado a mano, los botones de reinicio y arranque, y la conexión USB nativa para programación y diagnóstico. Una banda elástica mantiene el sensor óptico en contacto con la muñeca. Dos buses I²C independientes a 400 kHz separan la lectura continua del sensor de las transferencias de imagen a la pantalla.
+La PCB de RESWATCH mide **64 × 29,5 mm**. El [proyecto de KiCad](SPORT-WATCH%2BCNN%20%282%29.zip) especifica un sustrato FR-4, un espesor total de 1,6 mm y dos capas de cobre de 35 µm. Ambas caras tienen zonas de masa. La antena del **ESP32-S3-WROOM-1** queda junto al borde superior, con un área libre de pistas y planos de cobre en ambas capas para reducir la interferencia con la comunicación inalámbrica.
+
+**Cara superior.** Las referencias J1 a J4 identifican los conectores de los módulos externos.
+
+![Vista 3D de la cara superior de RESWATCH con el ESP32-S3-WROOM-1, los pulsadores y los conectores](docs/RESWATCH-frente.png)
+
+**Cara inferior.**
+
+![Vista 3D de la cara inferior de RESWATCH con el regulador AMS1117, el LED y el sensor DS18B20](docs/RESWATCH-reverso.png)
+
+En el reverso se encuentran el regulador AMS1117 (U2), el LED de alimentación (D1) y el sensor de temperatura DS18B20 (U3). El MAX30102 se conecta a J2 y se sujeta a la muñeca con una banda elástica para mantener el contacto óptico.
+
+### Montaje y conexión de periféricos
+
+El módulo ESP32-S3 se soldó a mano sobre la placa. La conexión USB nativa permite programarlo y consultar el diagnóstico. Dos buses I²C independientes a 400 kHz separan la lectura continua del sensor óptico de las transferencias de imagen a la pantalla.
 
 | Componente | Conexión al ESP32-S3 | Función |
 | --- | --- | --- |
@@ -123,7 +137,7 @@ La red recibe la media y la desviación estándar poblacional de cada señal. La
 | Pulso (lpm) | 104,05 | 7,99 |
 | Velocidad (km/h) | 4,399 | 0,585 |
 
-Con esas diez filas, el vector de entrada es aproximadamente `[104.05, 7.99, 4.399, 0.585]`. El modelo reentrenado en la [prueba de software](#6-resultados-y-alcance) asignó a `walk` una confianza del **82,5 %**. Es el valor de la salida para esa ventana concreta. La exactitud del clasificador se calcula comparando muchas predicciones con sus etiquetas reales.
+Con esas diez filas, el vector de entrada es aproximadamente `[104.05, 7.99, 4.399, 0.585]`. En la [reproducción del entrenamiento de la Orange Pi](#entrenamiento-registrado-en-la-orange-pi), el modelo asignó a `walk` una confianza del **82,5 %** para esa ventana. La exactitud del clasificador se calcula comparando muchas predicciones con sus etiquetas reales.
 
 ### Por qué una red de 4 → 16 → 16 → 5
 
@@ -138,7 +152,7 @@ El [cuaderno de entrenamiento inicial](ml/RESWATCH_IA_for_MCUs.ipynb) ajusta la 
 
 En este perceptrón multicapa (MLP), la función ReLU conserva los valores positivos y lleva los negativos a cero. Así, las capas pueden combinar pulso y velocidad de forma no lineal. Con solo 16 neuronas por capa, cada predicción requiere 400 multiplicaciones para los pesos de las tres capas densas. La salida softmax asigna un valor a cada clase y el firmware elige el mayor. La topología compacta permite ejecutar el cálculo directamente en C++.
 
-El modelo inicial se entrenó con Keras, el optimizador Adam y parada temprana según la pérdida de validación. El cuaderno genera TensorFlow Lite y la cabecera [`activity_nn.h`](firmware/include/activity_nn.h). El reloj emplea la implementación C++ de la red, con los parámetros de normalización y los pesos en el mismo orden que en el entrenamiento.
+El cuaderno entrena el modelo inicial con Keras y exporta dos formatos, TensorFlow Lite y la cabecera [`activity_nn.h`](firmware/include/activity_nn.h). El reloj utiliza los parámetros de la cabecera como respaldo. El [entrenador de la Orange Pi](orangepi/app/trainer.py) conserva el orden de las cuatro entradas, las cinco clases y las dimensiones de las capas. Así, la misma rutina C++ puede ejecutar los modelos que se generan en ambas etapas. Los [parámetros de entrenamiento](#parámetros-de-entrenamiento) se detallan en la sección 5.
 
 ### Qué ve el usuario
 
@@ -198,11 +212,31 @@ Al detener la sesión, el servidor añade las filas a `dataset_extra.csv`. Tambi
 - **Modo periódico.** El usuario elige 15 minutos, 1 hora, 6 horas o 24 horas. El servidor comprueba cada 20 s si venció el intervalo desde la última aprobación, hay al menos 10 filas nuevas y el entrenador está libre.
 - **Modo manual.** El intervalo cero desactiva la programación. El botón **Reentrenar y Enviar a ESP32** permite iniciar una evaluación sin esperar al intervalo ni exigir filas nuevas.
 
-### Entrenamiento y aceptación
+### Parámetros de entrenamiento
 
-El entrenador requiere las cinco clases y un mínimo de 50 ventanas. Reserva el 20 % para prueba mediante una división estratificada y utiliza el 20 % del conjunto restante para la validación interna. Ajusta un `MLPClassifier` de dos capas de 16 neuronas con ReLU, Adam, tasa de aprendizaje inicial de 0,005 y hasta 400 iteraciones. La parada temprana limita el entrenamiento si la validación deja de mejorar.
+El [cuaderno de Colab](ml/RESWATCH_IA_for_MCUs.ipynb) produce el modelo inicial del reloj. La Orange Pi entrena desde cero en cada ejecución con la base original y las sesiones adicionales disponibles. Los modos manual y periódico usan el mismo algoritmo. Solo cambia lo que inicia el entrenamiento.
 
-La base contiene casi tres veces más ventanas de ciclismo que de trote. Para reducir la influencia de las clases más frecuentes, cada ejemplo de la clase `c` recibe el peso `√(N / (5 × n_c))`, donde `N` es el total de ventanas de entrenamiento y `n_c` las de esa clase.
+| Parámetro | Modelo inicial en Colab | Entrenamiento y reentrenamientos en la Orange Pi |
+| --- | --- | --- |
+| Implementación | TensorFlow/Keras, `Sequential` | scikit-learn, `MLPClassifier` |
+| Arquitectura | 4 → 16 → 16 → 5, ReLU en las capas ocultas y softmax en la salida | Misma arquitectura y activaciones |
+| Partición | 60 % para ajuste, 20 % para validación y 20 % para prueba | 20 % para prueba. Del 80 % restante se reserva el 20 % para validación interna. |
+| Escalado | `StandardScaler` ajustado con las ventanas de entrenamiento | `StandardScaler` ajustado antes de separar la validación interna, con la prueba ya apartada |
+| Pérdida | Entropía cruzada categórica con etiquetas enteras (`sparse_categorical_crossentropy`) | Pérdida logarítmica multiclase ponderada y penalización L2 (`alpha = 0.001`) |
+| Optimizador y tasa de aprendizaje inicial | Adam, 0,005 | Adam, 0,005 |
+| Tamaño de lote | 16 ventanas | Automático, hasta 200 ventanas por lote |
+| Límite de entrenamiento | 200 épocas | 400 iteraciones sobre el conjunto de ajuste |
+| Parada temprana | 25 épocas sin reducir la pérdida de validación. Recupera los pesos con la menor pérdida. | Supervisa la exactitud de validación con `n_iter_no_change=25` y tolerancia de 0,0001. Recupera los mejores pesos. |
+| Semilla | 42 en NumPy, TensorFlow y las divisiones estratificadas | 42 en la división estratificada y el clasificador |
+| Peso de cada ejemplo | Uniforme | Depende de la frecuencia de su clase |
+
+Con las **714 ventanas** de la base original, el cuaderno usa 428 para ajuste, 143 para validación y 143 para prueba. La Orange Pi aparta 143 para prueba y reparte las 571 restantes entre 456 de ajuste y 115 de validación interna. Las cantidades cambian al añadir sesiones.
+
+La base contiene 256 ventanas de ciclismo y 89 de trote. Para reducir la influencia de las clases más frecuentes, la Orange Pi asigna a cada ejemplo de la clase `c` el peso `√(N / (5 × n_c))`. Aquí `N` es el total de ventanas antes de la validación interna y `n_c` es la cantidad de ventanas de esa clase. De las 571 ventanas, 71 son de trote y 205 de ciclismo. Por eso una ventana de trote recibe un peso de 1,27 y una de ciclismo, de 0,75.
+
+### Criterios de aceptación en la Orange Pi
+
+El entrenador exige al menos 50 ventanas y la presencia de las cinco clases. Una vez terminado el ajuste, evalúa el candidato sobre las ventanas de prueba.
 
 | Criterio de aceptación | Umbral | Finalidad |
 | --- | ---: | --- |
@@ -235,31 +269,89 @@ La [validación del primer miniproyecto](docs/infografia_miniproyecto1_reswatch.
 
 La infografía también registra **21–26 µs por inferencia** en el ESP32-S3. Ese tiempo corresponde al cálculo neuronal. Al ponerse el reloj, primero deben acumularse 4 s de señal óptica y después diez lecturas válidas para clasificar. Una vez completa la ventana, el reloj puede actualizar la decisión cada medio segundo.
 
-### Evaluación de los dos modelos
+### Entrenamiento del modelo inicial
 
-Para este informe se reprodujo la evaluación en un PC con los 3 606 registros originales, sin sesiones adicionales. Se reconstruyó la división del cuaderno para evaluar los pesos guardados en C++ y se ejecutó `trainer.py` con Python 3.14.3 y scikit-learn 1.10.0. Ambos procedimientos usaron la semilla 42.
+La ejecución local del [cuaderno de Colab](ml/RESWATCH_IA_for_MCUs.ipynb) obtuvo **139 aciertos en 143 ventanas de prueba (97,2 %)**. El entrenamiento terminó en la época 65 de las 200 previstas. Keras restauró los pesos de la **época 40**, donde la pérdida de validación alcanzó su mínimo de 0,0485.
 
-| Modelo evaluado | División de las 714 ventanas | Aciertos en prueba | Exactitud | F1 mínimo |
-| --- | --- | ---: | ---: | ---: |
-| Red inicial de `activity_nn.h` | 428 de entrenamiento, 143 de validación y 143 de prueba | 139/143 | 97,2 % | 0,882 |
-| Red generada por `trainer.py` | 571 para ajuste y validación interna, 143 de prueba | 137/143 | 95,8 % | 0,857 |
+| Conjunto evaluado con los pesos de la época 40 | Aciertos | Exactitud | Pérdida |
+| --- | ---: | ---: | ---: |
+| Entrenamiento | 425/428 | 99,3 % | 0,0157 |
+| Validación | 140/143 | 97,9 % | 0,0485 |
+| Prueba | 139/143 | 97,2 % | 0,0998 |
 
-**Matriz de confusión del modelo reentrenado.** Cada fila representa la etiqueta real y cada columna de actividad, la predicción. La diagonal reúne los aciertos.
+```mermaid
+---
+config:
+  themeVariables:
+    xyChart:
+      plotColorPalette: "#0B9086"
+---
+xychart-beta
+    title "Pérdida de validación del modelo inicial"
+    x-axis "Época" [15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65]
+    y-axis "Entropía cruzada" 0.046 --> 0.064
+    line [0.0611, 0.0528, 0.0505, 0.0494, 0.0488, 0.0485, 0.0497, 0.0506, 0.0509, 0.0528, 0.0522]
+```
+
+**Figura 3.** La pérdida de validación cayó de 1,0089 en la primera época a 0,0611 en la época 15. La gráfica amplía el tramo final y muestra un punto cada cinco épocas. Durante las 25 épocas posteriores a la 40, la pérdida de validación no volvió a mejorar.
+
+Entre las épocas 40 y 65 la exactitud de validación pasó del 97,9 % al 98,6 %, pero la pérdida también aumentó de 0,0485 a 0,0522. La exactitud solo cuenta aciertos. La entropía cruzada también considera la probabilidad asignada a la clase correcta y penaliza los errores cometidos con mucha confianza. Por eso el criterio de menor pérdida seleccionó la época 40.
+
+**Matriz de confusión del cuaderno.** Cada fila corresponde a la actividad real y cada columna de actividad a la predicción. La diagonal muestra los aciertos.
 
 | Actividad real | Reposo | Caminata | Trote | Ciclismo | Estático | F1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Reposo | **24** | 0 | 0 | 0 | 0 | 0,980 |
-| Caminata | 0 | **29** | 0 | 0 | 0 | 0,967 |
-| Trote | 0 | 2 | **15** | 1 | 0 | 0,857 |
-| Ciclismo | 0 | 0 | 2 | **49** | 0 | 0,970 |
-| Ejercicio estático | 1 | 0 | 0 | 0 | **20** | 0,976 |
+| Reposo | **24** | 0 | 0 | 0 | 0 | 1,0000 |
+| Caminata | 0 | **29** | 0 | 0 | 0 | 1,0000 |
+| Trote | 0 | 0 | **15** | 2 | 1 | 0,8824 |
+| Ciclismo | 0 | 0 | 1 | **51** | 0 | 0,9714 |
+| Ejercicio estático | 0 | 0 | 0 | 0 | **20** | 0,9756 |
 
-El modelo superó los umbrales de exactitud y F1 en su primer entrenamiento. **Cinco de los seis errores involucraron el trote.** Dos ventanas de trote se clasificaron como caminata y una como ciclismo. Otras dos de ciclismo se clasificaron como trote. En el error restante, una ventana de ejercicio estático con pulso medio de 84,6 lpm y velocidad cero se clasificó como reposo.
+De las 18 ventanas de trote, la red identificó 15, confundió dos con ciclismo y una con ejercicio estático. El cuarto error fue una ventana de ciclismo clasificada como trote.
 
 <details>
-<summary><strong>Cómo reproducir el entrenamiento de la segunda fila</strong></summary>
+<summary><strong>Reproducción del cuaderno y comprobación de la exportación</strong></summary>
 
-Este fragmento se ejecuta en Python desde la raíz del repositorio con NumPy y scikit-learn instalados. La copia temporal aísla la prueba de las sesiones y versiones guardadas en la estación. El resultado incluye la exactitud, el F1 por clase y el tamaño del archivo generado.
+El cuaderno se ejecutó en CPU con Python 3.12.16, TensorFlow 2.20.0, Keras 3.12.0, NumPy 2.3.5, pandas 2.3.3 y scikit-learn 1.10.0. Se usó el [CSV de cinco clases](ml/datasets/reswatch_dataset_5clases_clean.csv) y se fijó también la semilla de Python con `random.seed(42)` antes de ejecutar las celdas. Las métricas de la tabla se calcularon al final, con los pesos restaurados y sin actualizarlos durante la evaluación.
+
+La conversión generó un archivo TFLite de 3 848 bytes. El intérprete identificó correctamente los cinco ejemplos ilustrativos del cuaderno, uno por actividad. Estos ejemplos se evaluaron por separado de las 143 ventanas de prueba.
+
+La evaluación independiente de la [cabecera de respaldo del reloj](firmware/include/activity_nn.h) sobre la misma partición también produjo 139 aciertos. Sus cuatro errores fueron confusiones entre trote y ciclismo. La curva y la matriz de esta sección pertenecen al nuevo entrenamiento del cuaderno. La cabecera original del reloj se conservó intacta.
+
+</details>
+
+### Entrenamiento registrado en la Orange Pi
+
+El 10 de diciembre de 2026 a las 18:29 (hora de Colombia), la Orange Pi aprobó el modelo **v1**. La respuesta de `GET /api/ml/status` registró **95,8 % de exactitud** y un **F1 mínimo de 0,8571**. Ambos valores superaron los umbrales de aceptación del primer modelo.
+
+| Indicador de la estación | Valor registrado |
+| --- | --- |
+| Datos utilizados | 3 606 filas de la base, 0 adicionales y 714 ventanas |
+| Estado del entrenamiento | `ok`, modelo v1 aprobado |
+| Archivo del modelo | Disponible, 1 796 bytes |
+| Programación al consultar el estado | Manual (`interval_minutes = 0`), sin filas nuevas pendientes |
+| Versión comunicada por el reloj | `v1` |
+
+La estación todavía no había incorporado filas adicionales. El efecto de reentrenar con nuevas sesiones queda por medir.
+
+**Resultados por actividad.** La última columna recoge los F1 comunicados por la Orange Pi. Las cinco columnas de predicciones provienen de reproducir [`trainer.py`](orangepi/app/trainer.py) en el PC con la misma base. La reproducción obtuvo 137 aciertos de 143 y coincidió con la tarjeta en la exactitud y los cinco F1.
+
+| Actividad real | Reposo | Caminata | Trote | Ciclismo | Estático | F1 en la Orange Pi |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Reposo | **24** | 0 | 0 | 0 | 0 | 0,9796 |
+| Caminata | 0 | **29** | 0 | 0 | 0 | 0,9667 |
+| Trote | 0 | 2 | **15** | 1 | 0 | 0,8571 |
+| Ciclismo | 0 | 0 | 2 | **49** | 0 | 0,9703 |
+| Ejercicio estático | 1 | 0 | 0 | 0 | **20** | 0,9756 |
+
+**Cinco de los seis errores de la reproducción involucraron el trote.** Dos ventanas de trote se clasificaron como caminata y una como ciclismo. Otras dos de ciclismo se clasificaron como trote. En el error restante, una ventana de ejercicio estático con pulso medio de 84,6 lpm y velocidad cero se clasificó como reposo.
+
+<details>
+<summary><strong>Cómo reproducir en el PC el entrenamiento de la Orange Pi con la base original</strong></summary>
+
+En el PC, con Python 3.12.16, NumPy 2.3.5 y scikit-learn 1.10.0, el entrenamiento se detuvo tras 60 iteraciones. La mejor exactitud ponderada de validación fue del 98,2 % en la iteración 34. Estas dos mediciones corresponden a la reproducción local. La API de la Orange Pi informa las métricas de prueba y omite el historial de iteraciones.
+
+El siguiente fragmento se ejecuta desde la raíz del repositorio. La copia temporal aísla la prueba de las sesiones y los modelos guardados en la estación. El resultado incluye la exactitud, el F1 por clase y el tamaño del archivo generado.
 
 ```python
 from pathlib import Path
@@ -282,13 +374,13 @@ En una prueba aislada en PC se compilaron las funciones C++ de lectura e inferen
 
 ### Comprobación en las tarjetas
 
-En la Orange Pi se observaron los controles de grabación y entrenamiento en el panel web. La consulta `GET /api/ml/status` respondió con `200 OK`. En el reloj, la OLED mostró `v1` y la telemetría recibida en la Orange Pi incluyó el campo `model_ver`. Estas observaciones confirman que la estación puede consultar el estado del entrenador y recibir la versión del modelo que ejecuta el reloj.
+El panel web mostró los controles de grabación y entrenamiento. La OLED indicó `v1`, la telemetría incluyó `model_ver` y la API de la Orange Pi devolvió `esp32_model_ver = 1`. Como el modelo de respaldo también se identifica con `v1`, estas lecturas confirman la comunicación entre las tarjetas, pero dejan pendiente comprobar una transición de versión.
 
 ### Cómo interpretar los resultados
 
-Las dos particiones de prueba contienen ejemplos diferentes. Además, el entrenamiento forma las ventanas antes de dividirlas. En la evaluación del entrenador, **135 de las 143 ventanas de prueba** comparten cinco filas con alguna ventana del grupo de ajuste y validación. Al agrupar por clase también se pueden unir registros separados por pausas.
+El cuaderno y el entrenador seleccionan conjuntos de prueba diferentes. Ambos forman las ventanas antes de dividirlas. En cada partición, **135 de las 143 ventanas de prueba** comparten cinco filas con alguna ventana del grupo de ajuste o validación. Al agrupar por clase también se pueden unir registros separados por pausas.
 
-Estas cifras describen el reconocimiento dentro de la base disponible. La diferencia entre 97,2 % y 95,8 % no permite establecer cuál modelo generaliza mejor a personas o sesiones nuevas. La evaluación en PC cubrió el entrenamiento, la lectura del archivo y la inferencia. Para comprobar la transferencia por Wi-Fi y la persistencia del modelo hay que observar un cambio de versión en el reloj y verificar que se conserva tras reiniciarlo.
+La diferencia entre 97,2 % y 95,8 % describe los resultados dentro de la base disponible. El solapamiento puede elevar las métricas y estas pruebas no permiten establecer cuál modelo generaliza mejor a personas o sesiones nuevas.
 
 ## 7. Demostración del sistema
 
@@ -335,7 +427,7 @@ bash oled_cli.sh clear
 
 ## Conclusiones
 
-El prototipo permitió estudiar qué aporta cada sensor a la clasificación. La velocidad separa actividades con pulsos similares, mientras que el pulso ayuda a distinguir dos estados sin desplazamiento. El trote fue la clase más difícil de reconocer en la prueba del modelo reentrenado.
+La velocidad ayudó a separar actividades con pulsos similares y el pulso permitió distinguir dos estados sin desplazamiento. El trote fue la actividad más difícil de reconocer en ambos entrenamientos. Su F1 fue de 0,8824 en la ejecución del cuaderno y de 0,8571 en el modelo aprobado por la Orange Pi.
 
 La división de tareas permite mantener la clasificación en el reloj y reservar el entrenamiento para la Orange Pi. Al conservar la misma estructura de red en ambas tarjetas, una actualización de **1 796 bytes** basta para cambiar cómo se clasifican las próximas ventanas. La versión que devuelve el reloj permite distinguir entre aprobar un modelo en la estación y activarlo en el dispositivo.
 
