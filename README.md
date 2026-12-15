@@ -1,12 +1,10 @@
-# RESWATCH · Reconocimiento de actividad física desde la muñeca
-
-**Informe de Sistemas Embebidos** · Nombre 1, Nombre 2 y Nombre 3
+# RESWATCH · Reconocimiento de actividad física desde la muñeca**Informe de Sistemas Embebidos** · Samuel Mateo Huertas Trujillo, Julian David Monsalve Sanchez y David Humberto Chaparro Rocha
 
 ¿Cómo distingue un reloj el reposo del ejercicio sin desplazamiento si en ambos casos el GPS indica **0 km/h**? En los registros de RESWATCH, el pulso medio fue de **69,0 latidos por minuto en reposo** y de **104,8 durante el ejercicio estático**. El reloj combina pulso y velocidad para distinguir reposo, caminata, trote, ciclismo y ejercicio estático.
 
 El microcontrolador (MCU) **ESP32-S3** procesa las señales y reconoce la actividad en una placa de circuito impreso (PCB) propia. La estación basada en microprocesador (MPU), una **Orange Pi Zero 2W**, recibe las mediciones por Wi-Fi, permite controlar la pantalla del reloj y entrena la red neuronal con datos etiquetados por el usuario. Como el reloj ejecuta la inferencia localmente, puede seguir clasificando cuando pierde la conexión.
 
-[Arquitectura](#1-arquitectura) · [Reloj](#2-reloj-y-procesamiento-de-señales) · [Datos e IA](#3-datos-propios-y-clasificación) · [Control inalámbrico](#4-telemetría-y-control-inalámbrico) · [Actualización](#5-reentrenamiento-y-actualización-del-modelo) · [Resultados](#6-resultados-y-alcance) · [Sustentación](#7-demostración-del-sistema)
+[Arquitectura](#1-arquitectura) · [Reloj](#2-reloj-y-procesamiento-de-señales) · [Datos e IA](#3-datos-propios-y-clasificación) · [Control inalámbrico](#4-telemetría-y-control-inalámbrico) · [Actualización](#5-reentrenamiento-y-actualización-del-modelo) · [Resultados](#6-resultados-y-alcance)
 
 ## 1. Arquitectura
 
@@ -36,17 +34,11 @@ flowchart TB
 
 **Figura 1.** El reloj envía mediciones y recibe órdenes por MQTT. La línea discontinua representa la transferencia del modelo por HTTP, iniciada por el ESP32-S3. Ambos protocolos usan la misma red Wi-Fi local.
 
-| Etapa del curso | Pregunta de diseño | Evidencia |
-| --- | --- | --- |
-| Miniproyecto 1 · 30 % | ¿Cómo medir, etiquetar y clasificar con el mismo dispositivo? | [Diseño de la placa](#diseño-de-la-placa-en-kicad), [pruebas del reloj](docs/infografia_miniproyecto1_reswatch.pdf), [grabador autónomo](firmware/tools/reswatch_dataset_recorder.cpp) y [red en C++](firmware/include/activity_nn.h) |
-| Miniproyecto 2 · 30 % | ¿Cómo observar los sensores y actuar sobre la OLED a distancia? | [Arquitectura de comunicación](docs/infografia_miniproyecto2_reswatch.pdf), [panel web y control remoto](#4-telemetría-y-control-inalámbrico) y [monitor de terminal](orangepi/app/tui.py) |
-| Proyecto final · 40 % | ¿Cómo entrenar en la Orange Pi y cambiar el modelo que ejecuta el reloj? | [Entrenador local](orangepi/app/trainer.py), [base de datos](orangepi/data/dataset_base.csv) y [ciclo de actualización](#5-reentrenamiento-y-actualización-del-modelo) |
-
 ## 2. Reloj y procesamiento de señales
 
 ### Diseño de la placa en KiCad
 
-La PCB de RESWATCH mide **64 × 29,5 mm**. El [proyecto de KiCad](SPORT-WATCH%2BCNN%20%282%29.zip) especifica un sustrato FR-4, un espesor total de 1,6 mm y dos capas de cobre de 35 µm. Ambas caras tienen zonas de masa. La antena del **ESP32-S3-WROOM-1** queda junto al borde superior, con un área libre de pistas y planos de cobre en ambas capas para reducir la interferencia con la comunicación inalámbrica.
+La PCB de RESWATCH mide **64 × 29,5 mm**. El proyecto de KiCad especifica un sustrato FR-4, un espesor total de 1,6 mm y dos capas de cobre de 35 µm. Ambas caras tienen zonas de masa. La antena del **ESP32-S3-WROOM-1** queda junto al borde superior, con un área libre de pistas y planos de cobre en ambas capas para reducir la interferencia con la comunicación inalámbrica.
 
 **Cara superior.** Las referencias J1 a J4 identifican los conectores de los módulos externos.
 
@@ -71,7 +63,7 @@ El módulo ESP32-S3 se soldó a mano sobre la placa. La conexión USB nativa per
 | Botón BOOT | GPIO 0 | Selecciona etiquetas durante la captura o cambia la vista durante el uso. |
 | USB nativo | GPIO 19 y 20 · CDC | Permite programar el reloj, descargar datos y observar el diagnóstico. |
 
-El receptor GPS cuenta con respaldo `V_BCKP` a 3,3 V y conexión para antena externa. El [firmware del reloj](#código-de-referencia) habilita el modo EASY del receptor y ajusta la hora a UTC−5 para Colombia. [PlatformIO](firmware/platformio.ini) configura el entorno Arduino, la memoria flash en modo DIO y el sistema de archivos LittleFS.
+El receptor GPS cuenta con respaldo `V_BCKP` a 3,3 V y conexión para antena externa. El [firmware del reloj](firmware/src/main.cpp) habilita el modo EASY del receptor y ajusta la hora a UTC−5 para Colombia. [PlatformIO](firmware/platformio.ini) configura el entorno Arduino, la memoria flash en modo DIO y el sistema de archivos LittleFS.
 
 ### Del reflejo infrarrojo al pulso
 
@@ -113,7 +105,7 @@ Para recoger ejemplos se utilizó un [firmware de grabación](firmware/tools/res
 
 Cada fila conserva el tiempo desde el arranque (`t_ms`), el pulso (`hr_bpm`), la autocorrelación (`corr`), la temperatura (`temp_c`), la velocidad (`speed_kmh`), la validez del GPS (`gps_fix`) y la actividad elegida (`label`). Una correlación baja impide actualizar el pulso, pero el grabador puede conservar la última estimación mientras haya contacto.
 
-Los archivos de [reposo y ejercicio estático](ml/datasets/data_rest_static_clean.csv) (1 130 filas), [caminata y ciclismo](ml/datasets/data_walk_bike_clean.csv) (2 024) y [trote](ml/datasets/data_run_clean.csv) (452) componen el [conjunto consolidado](ml/datasets/reswatch_dataset_5clases_clean.csv). Su contenido coincide byte por byte con la [base de la Orange Pi](orangepi/data/dataset_base.csv).
+Los archivos de [reposo y ejercicio estático](ml/datasets/data_rest_static_clean.csv) (1 130 filas), [caminata y ciclismo](ml/datasets/data_walk_bike_clean.csv) (2 024) y [trote](ml/datasets/data_run_clean.csv) (452) componen el [conjunto consolidado](ml/datasets/reswatch_dataset_5clases_clean.csv).
 
 | ID | Etiqueta | Actividad | Filas | Ventanas | Pulso medio (lpm) | Velocidad media (km/h) |
 | ---: | --- | --- | ---: | ---: | ---: | ---: |
@@ -137,7 +129,6 @@ La red recibe la media y la desviación estándar poblacional de cada señal. La
 | Pulso (lpm) | 104,05 | 7,99 |
 | Velocidad (km/h) | 4,399 | 0,585 |
 
-Con esas diez filas, el vector de entrada es aproximadamente `[104.05, 7.99, 4.399, 0.585]`. En la [reproducción del entrenamiento de la Orange Pi](#entrenamiento-registrado-en-la-orange-pi), el modelo asignó a `walk` una confianza del **82,5 %** para esa ventana. La exactitud del clasificador se calcula comparando muchas predicciones con sus etiquetas reales.
 
 ### Por qué una red de 4 → 16 → 16 → 5
 
@@ -160,7 +151,7 @@ Mientras se forma la primera ventana, el reloj muestra `wait` y el avance de la 
 
 ## 4. Telemetría y control inalámbrico
 
-La Orange Pi Zero 2W ejecuta Ubuntu ARM64 y dos servicios gestionados con [Docker Compose](#código-de-referencia). [Mosquitto](orangepi/mosquitto/config/mosquitto.conf) distribuye los mensajes MQTT por el puerto 1883. El servicio `telemetry-web` utiliza FastAPI para servir el panel y la API por el puerto 8000. También ejecuta el entrenador local y guarda las sesiones, las métricas y los modelos en `orangepi/data/`, que el contenedor monta en `/app/data`.
+La Orange Pi Zero 2W ejecuta Ubuntu ARM64 y dos servicios gestionados con Docker Compose. [Mosquitto](orangepi/mosquitto/config/mosquitto.conf) distribuye los mensajes MQTT por el puerto 1883. El servicio `telemetry-web` utiliza FastAPI para servir el panel y la API por el puerto 8000. También ejecuta el entrenador local y guarda las sesiones, las métricas y los modelos en `orangepi/data/`, que el contenedor monta en `/app/data`.
 
 | Tópico MQTT | Dirección | Contenido |
 | --- | --- | --- |
@@ -265,7 +256,7 @@ La OLED anuncia la actualización y el reloj vuelve a publicar su versión en `m
 
 ### Mediciones del prototipo
 
-La [validación del primer miniproyecto](docs/infografia_miniproyecto1_reswatch.pdf) reportó **52 de 52 ventanas válidas** de pulso. Frente a un reloj de referencia que marcaba 60 lpm, RESWATCH obtuvo **63,2 ± 2,75 lpm**, una diferencia media de +3,2 lpm en ese ensayo. El análisis espectral identificó una frecuencia principal de 1,040 Hz, equivalente a 62,4 lpm.
+La [validación del primer miniproyecto](docs/infografia_miniproyecto1_reswatch.pdf) reportó **52 de 52 ventanas válidas** de pulso. Frente a un reloj inteligente de referencia que marcaba 60 lpm, RESWATCH obtuvo **63,2 ± 2,75 lpm**, una diferencia media de +3,2 lpm en ese ensayo. El análisis espectral identificó una frecuencia principal de 1,040 Hz, equivalente a 62,4 lpm.
 
 La infografía también registra **21–26 µs por inferencia** en el ESP32-S3. Ese tiempo corresponde al cálculo neuronal. Al ponerse el reloj, primero deben acumularse 4 s de señal óptica y después diez lecturas válidas para clasificar. Una vez completa la ventana, el reloj puede actualizar la decisión cada medio segundo.
 
@@ -309,121 +300,8 @@ Entre las épocas 40 y 65 la exactitud de validación pasó del 97,9 % al 98,6 %
 
 De las 18 ventanas de trote, la red identificó 15, confundió dos con ciclismo y una con ejercicio estático. El cuarto error fue una ventana de ciclismo clasificada como trote.
 
-<details>
-<summary><strong>Reproducción del cuaderno y comprobación de la exportación</strong></summary>
 
-El cuaderno se ejecutó en CPU con Python 3.12.16, TensorFlow 2.20.0, Keras 3.12.0, NumPy 2.3.5, pandas 2.3.3 y scikit-learn 1.10.0. Se usó el [CSV de cinco clases](ml/datasets/reswatch_dataset_5clases_clean.csv) y se fijó también la semilla de Python con `random.seed(42)` antes de ejecutar las celdas. Las métricas de la tabla se calcularon al final, con los pesos restaurados y sin actualizarlos durante la evaluación.
 
-La conversión generó un archivo TFLite de 3 848 bytes. El intérprete identificó correctamente los cinco ejemplos ilustrativos del cuaderno, uno por actividad. Estos ejemplos se evaluaron por separado de las 143 ventanas de prueba.
-
-La evaluación independiente de la [cabecera de respaldo del reloj](firmware/include/activity_nn.h) sobre la misma partición también produjo 139 aciertos. Sus cuatro errores fueron confusiones entre trote y ciclismo. La curva y la matriz de esta sección pertenecen al nuevo entrenamiento del cuaderno. La cabecera original del reloj se conservó intacta.
-
-</details>
-
-### Entrenamiento registrado en la Orange Pi
-
-El 10 de diciembre de 2026 a las 18:29 (hora de Colombia), la Orange Pi aprobó el modelo **v1**. La respuesta de `GET /api/ml/status` registró **95,8 % de exactitud** y un **F1 mínimo de 0,8571**. Ambos valores superaron los umbrales de aceptación del primer modelo.
-
-| Indicador de la estación | Valor registrado |
-| --- | --- |
-| Datos utilizados | 3 606 filas de la base, 0 adicionales y 714 ventanas |
-| Estado del entrenamiento | `ok`, modelo v1 aprobado |
-| Archivo del modelo | Disponible, 1 796 bytes |
-| Programación al consultar el estado | Manual (`interval_minutes = 0`), sin filas nuevas pendientes |
-| Versión comunicada por el reloj | `v1` |
-
-La estación todavía no había incorporado filas adicionales. El efecto de reentrenar con nuevas sesiones queda por medir.
-
-**Resultados por actividad.** La última columna recoge los F1 comunicados por la Orange Pi. Las cinco columnas de predicciones provienen de reproducir [`trainer.py`](orangepi/app/trainer.py) en el PC con la misma base. La reproducción obtuvo 137 aciertos de 143 y coincidió con la tarjeta en la exactitud y los cinco F1.
-
-| Actividad real | Reposo | Caminata | Trote | Ciclismo | Estático | F1 en la Orange Pi |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Reposo | **24** | 0 | 0 | 0 | 0 | 0,9796 |
-| Caminata | 0 | **29** | 0 | 0 | 0 | 0,9667 |
-| Trote | 0 | 2 | **15** | 1 | 0 | 0,8571 |
-| Ciclismo | 0 | 0 | 2 | **49** | 0 | 0,9703 |
-| Ejercicio estático | 1 | 0 | 0 | 0 | **20** | 0,9756 |
-
-**Cinco de los seis errores de la reproducción involucraron el trote.** Dos ventanas de trote se clasificaron como caminata y una como ciclismo. Otras dos de ciclismo se clasificaron como trote. En el error restante, una ventana de ejercicio estático con pulso medio de 84,6 lpm y velocidad cero se clasificó como reposo.
-
-<details>
-<summary><strong>Cómo reproducir en el PC el entrenamiento de la Orange Pi con la base original</strong></summary>
-
-En el PC, con Python 3.12.16, NumPy 2.3.5 y scikit-learn 1.10.0, el entrenamiento se detuvo tras 60 iteraciones. La mejor exactitud ponderada de validación fue del 98,2 % en la iteración 34. Estas dos mediciones corresponden a la reproducción local. La API de la Orange Pi informa las métricas de prueba y omite el historial de iteraciones.
-
-El siguiente fragmento se ejecuta desde la raíz del repositorio. La copia temporal aísla la prueba de las sesiones y los modelos guardados en la estación. El resultado incluye la exactitud, el F1 por clase y el tamaño del archivo generado.
-
-```python
-from pathlib import Path
-from shutil import copyfile
-from tempfile import TemporaryDirectory
-from orangepi.app.trainer import ModelTrainer
-
-with TemporaryDirectory() as carpeta:
-    destino = Path(carpeta)
-    copyfile("orangepi/data/dataset_base.csv", destino / "dataset_base.csv")
-    entrenador = ModelTrainer(destino)
-    print(entrenador.train())
-```
-
-</details>
-
-### Compatibilidad entre el entrenador y el firmware
-
-En una prueba aislada en PC se compilaron las funciones C++ de lectura e inferencia del reloj. El lector aceptó el archivo de 1 796 bytes que generó el entrenador y reprodujo los 137 aciertos de la prueba. Rechazó tanto una copia truncada como otra con un byte alterado. En ambos casos se conservaron las predicciones del modelo activo.
-
-### Comprobación en las tarjetas
-
-El panel web mostró los controles de grabación y entrenamiento. La OLED indicó `v1`, la telemetría incluyó `model_ver` y la API de la Orange Pi devolvió `esp32_model_ver = 1`. Como el modelo de respaldo también se identifica con `v1`, estas lecturas confirman la comunicación entre las tarjetas, pero dejan pendiente comprobar una transición de versión.
-
-### Cómo interpretar los resultados
-
-El cuaderno y el entrenador seleccionan conjuntos de prueba diferentes. Ambos forman las ventanas antes de dividirlas. En cada partición, **135 de las 143 ventanas de prueba** comparten cinco filas con alguna ventana del grupo de ajuste o validación. Al agrupar por clase también se pueden unir registros separados por pausas.
-
-La diferencia entre 97,2 % y 95,8 % describe los resultados dentro de la base disponible. El solapamiento puede elevar las métricas y estas pruebas no permiten establecer cuál modelo generaliza mejor a personas o sesiones nuevas.
-
-## 7. Demostración del sistema
-
-La demostración sigue el recorrido de los datos desde la muñeca hasta la Orange Pi y termina con la activación de un modelo nuevo en el reloj.
-
-| Prueba | Acción | Resultado esperado |
-| --- | --- | --- |
-| Adquisición e inferencia | Colocar el reloj, observar la ventana de la pantalla 2 y retirar el sensor de la muñeca. | Con contacto aparece la actividad. Al perderlo, la ventana se reinicia y vuelve a `wait`. |
-| Telemetría | Comparar el pulso y la temperatura de la OLED con el panel web. | El panel recibe las mediciones, muestra su evolución y señala el estado del enlace. |
-| Actuación remota | Elegir la pantalla 2, enviar `PRUEBA MPU` y pulsar **Quitar texto**. | La OLED muestra la actividad, después el mensaje y finalmente la vista anterior. |
-| Entrenamiento periódico | Registrar al menos diez filas nuevas con la etiqueta real, detener la grabación y seleccionar un intervalo de 15 minutos. | Una vez cumplido el periodo, el panel informa si se aprobó el candidato y muestra las métricas o el motivo del rechazo. |
-| Actualización y persistencia | Tras aprobar una versión nueva, observar la OLED, comparar las versiones del panel y reiniciar el reloj. | El ESP32-S3 anuncia la actualización y, si la escritura fue correcta, recupera la misma versión al arrancar. |
-
-**Cómo confirmar el cambio de modelo.** Tanto la red de respaldo como el primer modelo generado en la estación pueden identificarse como `v1`. Conviene registrar la versión inicial y observar una transición, por ejemplo de `v1` a `v2`, junto con el aviso de la OLED y la nueva versión en la telemetría.
-
-<details>
-<summary><strong>Comprobación y control desde la terminal de la Orange Pi</strong></summary>
-
-Con los servicios en ejecución, el primer comando consulta el estado del entrenador y el segundo escucha un mensaje de telemetría durante un máximo de diez segundos.
-
-```bash
-curl -i http://localhost:8000/api/ml/status
-docker exec telemetry-mosquitto mosquitto_sub -t esp32/telemetry -C 1 -W 10
-```
-
-En la respuesta de la API, `model_ver` identifica el último modelo aprobado por la Orange Pi y `esp32_model_ver` corresponde al último valor recibido del reloj. En el mensaje MQTT, `model_ver` identifica el modelo activo en el ESP32-S3.
-
-Desde la raíz del proyecto en la Orange Pi se puede abrir el monitor de terminal.
-
-```bash
-cd orangepi
-docker compose exec telemetry-web python tui.py
-```
-
-El panel se abre en `http://<IP_ORANGE_PI>:8000`. En la terminal, `1` y `2` cambian de vista, `t` permite enviar texto, `c` lo retira, `p` pausa las gráficas y `q` cierra el monitor. Desde la misma carpeta también se puede controlar la OLED por consola.
-
-```bash
-bash oled_cli.sh screen 2
-bash oled_cli.sh text "PRUEBA MPU"
-bash oled_cli.sh clear
-```
-
-</details>
 
 ## Conclusiones
 
@@ -431,13 +309,3 @@ La velocidad ayudó a separar actividades con pulsos similares y el pulso permit
 
 La división de tareas permite mantener la clasificación en el reloj y reservar el entrenamiento para la Orange Pi. Al conservar la misma estructura de red en ambas tarjetas, una actualización de **1 796 bytes** basta para cambiar cómo se clasifican las próximas ventanas. La versión que devuelve el reloj permite distinguir entre aprobar un modelo en la estación y activarlo en el dispositivo.
 
-### Código de referencia
-
-El informe documenta RESWATCH en el commit `bd803fb`. Desde la raíz del repositorio se pueden consultar el firmware, el servidor, el panel web y la configuración de los servicios con los siguientes comandos.
-
-```bash
-git show bd803fb:firmware/src/main.cpp
-git show bd803fb:orangepi/app/main.py
-git show bd803fb:orangepi/app/static/index.html
-git show bd803fb:orangepi/docker-compose.yml
-```

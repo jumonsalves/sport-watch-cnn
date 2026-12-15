@@ -1,16 +1,3 @@
-/*
- * RESWATCH Completo v2 (5 Clases + GPS Anti-Deriva + 5 Hz MQTT + Control OLED)
- * Plataforma: PlatformIO / ESP32-S3 (PCB propia)
- *
- * Incluye:
- *   - MAX30102 a 50 Hz (IIR 0.5-2.5 Hz + Autocorrelación 4 s con máximo local)
- *   - GPS Quectel L80-R con EASY ($PMTK869,1,1*35) y filtro anti-deriva (SAT>=5, HDOP<=2.8)
- *   - DS18B20 no bloqueante (solo telemetría/pantalla, excluido de la IA)
- *   - OLED SSD1306 128x64 en I2C1 con botón BOOT local + control remoto MQTT
- *   - Red neuronal MLP 5 clases en C++ puro (include/activity_nn.h): rest, walk, run, bike, static
- *   - Telemetría MQTT a 5 Hz (esp32/telemetry) + LWT (esp32/status) + comandos OLED (esp32/cmd/oled)
- */
-
 #include <Arduino.h>
 #include <Wire.h>
 #include <WiFi.h>
