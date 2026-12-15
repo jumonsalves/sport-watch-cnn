@@ -1,4 +1,5 @@
-# RESWATCH · Reconocimiento de actividad física desde la muñeca**Informe de Sistemas Embebidos** · Samuel Mateo Huertas Trujillo, Julian David Monsalve Sanchez y David Humberto Chaparro Rocha
+# RESWATCH · Reconocimiento de actividad física desde la muñeca
+**Informe de Sistemas Embebidos** · Samuel Mateo Huertas Trujillo, Julian David Monsalve Sanchez y David Humberto Chaparro Rocha
 
 ¿Cómo distingue un reloj el reposo del ejercicio sin desplazamiento si en ambos casos el GPS indica **0 km/h**? En los registros de RESWATCH, el pulso medio fue de **69,0 latidos por minuto en reposo** y de **104,8 durante el ejercicio estático**. El reloj combina pulso y velocidad para distinguir reposo, caminata, trote, ciclismo y ejercicio estático.
 
